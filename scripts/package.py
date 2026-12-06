@@ -2,6 +2,8 @@
 """Create an installable Firefox ZIP and a source ZIP; never include user data."""
 from pathlib import Path
 import json
+import re
+import subprocess
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,27 +11,48 @@ EXTENSION = ROOT / "extension"
 OUTPUT = ROOT / "dist"
 
 
+def source_files():
+    """Use the reviewed Git index when present; exclude generated/user files."""
+    allowed_roots = {"extension", "tests", "scripts", "examples"}
+    allowed_top = {".gitignore", "README.md", "VALIDATION.md", "CHANGELOG.md", "package.json", "package-lock.json"}
+    allowed_suffixes = {".js", ".cjs", ".py", ".svg", ".json", ".md", ".txt"}
+    if (ROOT / ".git").exists():
+        names = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
+        candidates = [ROOT / name for name in names if name]
+    else:
+        candidates = list(ROOT.rglob("*"))
+    files = []
+    for file in candidates:
+        if not file.is_file():
+            continue
+        relative = file.relative_to(ROOT)
+        if str(relative) in allowed_top:
+            files.append(file)
+        elif relative.parts[0] in allowed_roots and file.suffix in allowed_suffixes:
+            if any(part.startswith(".") or part in {"__pycache__", "node_modules", "test-artifacts", "exports", "snapshots", "private"} for part in relative.parts):
+                continue
+            files.append(file)
+    return sorted(files)
+
+
 def main():
     manifest = json.loads((EXTENSION / "manifest.json").read_text())
     assert manifest["manifest_version"] == 3
     assert manifest["name"] == "Slack Thread Exporter"
+    version = manifest["version"]
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+    sources = source_files()
     OUTPUT.mkdir(exist_ok=True)
-    addon = OUTPUT / "slack-thread-exporter-firefox.zip"
+    addon = OUTPUT / f"slack-thread-exporter-firefox-v{version}.zip"
     with zipfile.ZipFile(addon, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for file in sorted(EXTENSION.rglob("*")):
-            if file.is_file():
+        for file in sources:
+            if file.is_relative_to(EXTENSION):
                 archive.write(file, file.relative_to(EXTENSION))
         archive.write(ROOT / "README.md", "README.md")
-    source = OUTPUT / "slack-thread-exporter-source.zip"
+    source = OUTPUT / f"slack-thread-exporter-source-v{version}.zip"
     with zipfile.ZipFile(source, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for folder in ("extension", "tests", "scripts", "examples"):
-            for file in sorted((ROOT / folder).rglob("*")):
-                if file.is_file() and "__pycache__" not in file.parts:
-                    archive.write(file, Path("slack-thread-exporter") / file.relative_to(ROOT))
-        for name in ("README.md", "VALIDATION.md", "package.json", "package-lock.json"):
-            file = ROOT / name
-            if file.is_file():
-                archive.write(file, Path("slack-thread-exporter") / name)
+        for file in sources:
+            archive.write(file, Path("slack-thread-exporter") / file.relative_to(ROOT))
     for file in (addon, source):
         with zipfile.ZipFile(file) as archive:
             assert archive.testzip() is None

@@ -1,0 +1,31 @@
+# Development dependencies and generated packages
+node_modules/
+.venv*/
+venv/
+dist/
+test-artifacts/
+artifacts/
+coverage/
+__pycache__/
+*.py[cod]
+*.log
+*.zip
+*.bundle
+
+# Slack exports, input snapshots, browser profiles, and credentials stay local.
+exports/
+downloads/
+upload/
+uploads/
+snapshots/
+private/
+profiles/
+*.html
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

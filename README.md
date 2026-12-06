@@ -1,4 +1,4 @@
-# Slack Thread Exporter for Firefox
+# Slack Thread Exporter for Firefox — 1.1.0
 
 Collect a chosen number of Slack channel messages together with their thread replies, then download a Markdown or JSON file to give to an LLM.
 
@@ -8,18 +8,38 @@ The extension works by reading the Slack page you already have open, clicking re
 
 Requires Firefox desktop 140 or newer.
 
-1. Download `slack-thread-exporter-firefox.zip`.
+1. Download `slack-thread-exporter-firefox-v1.1.0.zip`.
 2. Open `about:debugging#/runtime/this-firefox` in Firefox.
 3. Click **Load Temporary Add-on…** and select the ZIP. Alternatively, extract the ZIP and select its `manifest.json`.
 4. Open one of your Slack channels in Firefox and wait for its messages to load. Use the channel's **Messages** view.
 5. Click **Slack Thread Exporter** in Firefox's extensions menu (the puzzle-piece icon). You can pin it to the toolbar for easier access.
-6. Choose **10**, **20**, **50**, or a custom whole number from **1 to 1,000**.
-7. Choose where to start and click **Collect threads**. Keep the Slack page open and allow the exporter to scroll and open threads.
+6. Enter the number of parent messages, from **1 to 1,000**. The default is **10**.
+7. Choose where to start and click **Collect**. Keep the Slack page open and allow the exporter to scroll and open threads.
 8. Download **Markdown** for reading or giving directly to an LLM. Download **JSON** if you also want structured fields for scripts or later processing.
 
 Mozilla's temporary add-on installation lasts until Firefox restarts. Reload the same ZIP after a restart. A permanent normal installation requires Mozilla signing; this package is a local development build. You do not need to change Firefox's signature settings.
 
 Official installation reference: <https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/>.
+
+### Updating an existing temporary installation
+
+Download the new ZIP, remove the old temporary add-on from `about:debugging#/runtime/this-firefox`, and load the new ZIP. Refresh the Slack tab so it uses the new panel. The add-on ID is unchanged, and the version is now **1.1.0**.
+
+### Compact controls
+
+The panel uses a plain neutral layout with little padding and controls at least 44 CSS pixels high. The count presets and decorative header/card styling were removed. The two recognized channels automatically select their export structure, so no format selector is shown for them. Other channels have a format selector as a fallback.
+
+The panel remains usable by keyboard and touch. Escape minimizes it while focus is inside the panel; collection continues. Opening it again restores its controls. Progress updates do not move focus away from Slack when you are using the page.
+
+### Where downloads are saved
+
+Both download buttons call Firefox with `saveAs: true`, which requests the **Save As** dialog. Choose the folder and filename there. Firefox commonly suggests the configured Downloads folder or a recently used location; the extension does not hard-code a directory.
+
+To locate a completed export, open Firefox's **Downloads** menu and click **Show in Folder** beside the file. In Firefox settings, search for **Downloads** and check **Save files to** to see or change the suggested default folder.
+
+The files are written to your computer. GitHub stores only the extension source when you explicitly publish it; it is not connected to exports and the extension never uploads captured messages there.
+
+Official references: <https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/download> and <https://support.mozilla.org/en-US/kb/where-find-and-manage-downloaded-files-firefox>.
 
 ## What the count means
 
@@ -42,7 +62,7 @@ The extension recognizes the channel IDs you provided:
 | `C0C4AKT9ZDK` | Channel message → task; all replies → reviewer feedback and subsequent discussion |
 | `C0ATDK81Z9N` | Channel message → question summary; first chronological reply → structured question; remaining replies → answers or follow-up discussion |
 
-You can override automatic detection with **Tasks + review feedback**, **Questions + answers**, or **Parent messages + replies**. Other channels default to the generic parent-and-replies structure.
+Known channels use automatic detection without a redundant selector. On other channels, the fallback selector offers review feedback, questions and answers, or generic parent messages and replies. Generic threads are the default for unrecognized channels.
 
 The question mapping follows your description of the workflow: the first reply contains the structured question. The extension does not decide whether a later reply is an answer, clarification, or another question; it keeps all of them in order. It also does not infer an approval verdict or rewrite reviewers' reasons. The original text remains available for your LLM to interpret.
 
@@ -78,11 +98,11 @@ If the channel stops loading older messages, the file says how many parents were
 
 ## If Slack loads slowly
 
-Expand **Loading speed** and increase the delay from 900 ms to 1,500–2,500 ms. Retry a smaller batch first. Use **Current position** after manually scrolling to the desired place if the channel does not settle at its latest messages.
+Expand the secondary loading options and increase the delay from 900 ms to 1,500–2,500 ms. Retry a smaller batch first. Use **Current position** after manually scrolling to the desired place if the channel does not settle at its latest messages.
 
 If the extension cannot find the message list, open the full channel's Messages view and close a search-result overlay. If the toolbar shows an exclamation mark, ensure the active tab is a channel URL under `https://app.slack.com/client/…`, then click again.
 
-Slack's web layout can change. This version was built against the HTML you supplied and validated with that snapshot plus synthetic scrolling/thread fixtures. If Slack changes the relevant structure, send a fresh snippet for the parent, reply button, and open thread so the selectors can be updated.
+Slack's web layout can change. The original parser was built against the supplied HTML. Version 1.1.0 keeps that collection logic and uses invented messages for its regression, interface, and Firefox entry-point tests. Private snapshots are not included in the repository or packages.
 
 ## Giving the export to an LLM
 
@@ -113,6 +133,21 @@ There is no build step or runtime dependency for the extension itself. Source fi
 
 The extension requests `activeTab`, `scripting`, and `downloads`. Access begins when you click it in the current tab. There are no blanket host permissions, remote scripts, cookie-reading permissions, telemetry, or token extraction. The background page's content security policy disables outgoing connections.
 
+### Local Git history
+
+The accompanying Git bundle contains the clean 1.0.0 base commit and the 1.1.0 interface update. It contains committed code, documentation, and invented fixtures only. It does not contain a browser profile, credentials, private Slack HTML, or exports from Slack.
+
+Restore that local repository with:
+
+```bash
+git clone slack-thread-exporter-history-v1.1.0.bundle slack-thread-exporter
+cd slack-thread-exporter
+git remote remove origin
+git log --oneline
+```
+
+The `origin` created by cloning a bundle points to the bundle file, not to GitHub. Remove it before setting a future authenticated remote. Publishing a repository is a separate action and requires its own GitHub access and private-visibility verification; the extension does not do it.
+
 For tests, use Node.js 22+ and Python 3 for packaging:
 
 ```bash
@@ -123,6 +158,15 @@ npm run test:ui
 npm run lint
 npm run build
 ```
+
+For the additional real Firefox toolbar and file-download test:
+
+```bash
+python3 -m pip install -r tests/requirements-entry.txt
+npm run test:entry
+```
+
+This test installs the production add-on temporarily, clicks its actual Firefox toolbar action, and saves real JSON/Markdown files through its production download API. It uses a disposable profile and an invented Slack page served only by a local proxy. The native operating-system file chooser is replaced with a test picker selecting a temporary folder; the rest of the extension entry and download path is real. No authenticated Slack session is used. Set `FIREFOX_PATH` to select another Firefox binary.
 
 `npm test` runs pure formatting tests and local browser fixtures. Browser tests report a skip if no usable browser is installed; install Firefox as shown above to execute them. Set `EXPORTER_BROWSER=firefox` to choose Firefox explicitly. The fixtures mock the Slack URL locally and block outgoing requests; they contain invented content only.
 
