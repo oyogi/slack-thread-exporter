@@ -21,6 +21,7 @@ snapshots/
 private/
 profiles/
 *.html
+!extension/monitor.html
 .env
 .env.*
 *.pem

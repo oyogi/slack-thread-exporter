@@ -15,7 +15,7 @@ def source_files():
     """Use the reviewed Git index when present; exclude generated/user files."""
     allowed_roots = {"extension", "tests", "scripts", "examples"}
     allowed_top = {".gitignore", "README.md", "VALIDATION.md", "CHANGELOG.md", "package.json", "package-lock.json"}
-    allowed_suffixes = {".js", ".cjs", ".py", ".svg", ".json", ".md", ".txt"}
+    allowed_suffixes = {".js", ".cjs", ".py", ".svg", ".json", ".md", ".txt", ".html", ".css"}
     if (ROOT / ".git").exists():
         names = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
         candidates = [ROOT / name for name in names if name]
@@ -29,6 +29,8 @@ def source_files():
         if str(relative) in allowed_top:
             files.append(file)
         elif relative.parts[0] in allowed_roots and file.suffix in allowed_suffixes:
+            if file.suffix in {".html", ".css"} and str(relative) not in {"extension/monitor.html", "extension/monitor.css"}:
+                continue
             if any(part.startswith(".") or part in {"__pycache__", "node_modules", "test-artifacts", "exports", "snapshots", "private"} for part in relative.parts):
                 continue
             files.append(file)

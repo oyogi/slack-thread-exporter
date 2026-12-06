@@ -1,10 +1,10 @@
 {
   "name": "slack-thread-exporter",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Local Firefox extension for exporting Slack parent messages and their replies.",
   "scripts": {
-    "test": "node --test tests/format.test.cjs tests/exporter.test.cjs",
+    "test": "node --test tests/format.test.cjs tests/exporter.test.cjs tests/background.test.cjs",
     "test:format": "node --test tests/format.test.cjs",
     "test:browser": "node --test tests/exporter.test.cjs",
     "test:ui": "node tests/ui-smoke.cjs",

@@ -14,7 +14,7 @@ const extension = path.resolve(__dirname, '../extension');
 const artifacts = path.resolve(process.env.EXPORTER_SCREENSHOT_DIR || path.join(os.tmpdir(), 'slack-exporter-ui-smoke'));
 const report = { scenarios: [], controlMeasurements: [] };
 
-async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { width: 1440, height: 1000 }, ...fixtureOptions } = {}) {
+async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { width: 1440, height: 1000 }, runtimeOptions = {}, ...fixtureOptions } = {}) {
   const page = await browser.newPage({ viewport });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -27,7 +27,7 @@ async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { wid
   });
   await page.goto(`https://app.slack.com/client/TEXAMPLE/${channelId}`);
   await page.evaluate(installSlackFixture, { channelId, channelCount: 6, replyCount: 2, ...fixtureOptions });
-  await page.evaluate(() => {
+  await page.evaluate(options => {
     // Keep the invented page responsive, so overflow measurements expose panel
     // problems instead of the fixture's fixed desktop Slack columns.
     const style = document.createElement('style');
@@ -45,18 +45,82 @@ async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { wid
       return original.call(this, { ...options, mode: 'open' });
     };
     window.downloadMessages = [];
+    window.runtimeMessages = [];
+    window.runtimeEvents = [];
     window.extensionMessageListeners = [];
+    window.mockOptions = options;
+    window.mockJob = options.job || null;
+    window.mockRuntime = { nextId: 0, checkpointActive: 0, checkpointMax: 0, checkpointCompleted: [], endInFlight: false, endCompleted: false };
+    window.collectorStarts = [];
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms || 0));
+    const copy = value => value == null ? value : JSON.parse(JSON.stringify(value));
     window.browser = {
       runtime: {
         sendMessage: async message => {
-          window.downloadMessages.push(message);
-          return { ok: true, download_id: window.downloadMessages.length };
+          window.runtimeMessages.push(copy(message));
+          window.runtimeEvents.push(message.type);
+          const config = window.mockOptions;
+          if (message.type === 'SE_GET_JOB') {
+            const job = copy(window.mockJob);
+            if (config.getJobDelayMs) await wait(config.getJobDelayMs);
+            return { ok: true, job };
+          }
+          if (message.type === 'SE_RUN_BEGIN') {
+            if (config.beginError) return { ok: false, error: config.beginError };
+            if (window.mockJob && ['running', 'stopping'].includes(window.mockJob.state)) return { ok: false, error: 'A collection is already running.' };
+            const id = `run-${++window.mockRuntime.nextId}`;
+            window.mockRuntime.endCompleted = false;
+            window.mockJob = { id, tabId: 42, source: copy(message.source), options: copy(message.options), state: 'running', dataset: null, progress: null, updatedAt: new Date().toISOString() };
+            return { ok: true, runId: id };
+          }
+          if (message.type === 'SE_RUN_CHECKPOINT') {
+            window.mockRuntime.checkpointActive += 1;
+            window.mockRuntime.checkpointMax = Math.max(window.mockRuntime.checkpointMax, window.mockRuntime.checkpointActive);
+            if (config.checkpointDelayMs) await wait(config.checkpointDelayMs);
+            window.mockRuntime.checkpointActive -= 1;
+            if (config.failCheckpoints) return { ok: false, error: 'Synthetic storage quota failure.' };
+            if (window.mockJob?.id !== message.runId) return { ok: false, error: 'Stale collection.' };
+            window.mockJob.dataset = copy(message.dataset);
+            window.mockJob.progress = copy(message.progress);
+            window.mockRuntime.checkpointCompleted.push(copy(message));
+            return { ok: true };
+          }
+          if (message.type === 'SE_RUN_END') {
+            window.mockRuntime.endInFlight = true;
+            if (config.endDelayMs) await wait(config.endDelayMs);
+            window.mockRuntime.endInFlight = false;
+            window.mockRuntime.endCompleted = true;
+            if (config.failEnd) return { ok: false, error: 'Synthetic final-save failure.' };
+            window.mockJob = { ...window.mockJob, state: 'finished', dataset: copy(message.dataset), progress: copy(message.progress), error: message.error || null };
+            return { ok: true };
+          }
+          if (message.type === 'SE_OPEN_MONITOR') {
+            if (config.monitorDelayMs) await wait(config.monitorDelayMs);
+            return config.failMonitor ? { ok: false, error: 'Synthetic tab-open failure.' } : { ok: true };
+          }
+          if (message.type === 'SE_DOWNLOAD') {
+            window.downloadMessages.push(copy(message));
+            return { ok: true, download_id: window.downloadMessages.length };
+          }
+          return { ok: false, error: `Unexpected test message: ${message.type}` };
         },
         onMessage: { addListener: fn => window.extensionMessageListeners.push(fn) },
       },
     };
-  });
-  for (const file of ['dom.js', 'export.js', 'collector.js', 'panel.js']) await page.addScriptTag({ path: path.join(extension, file) });
+  }, runtimeOptions);
+  for (const file of ['dom.js', 'export.js', 'collector.js', 'panel.js']) {
+    if (file === 'panel.js') await page.evaluate(() => {
+      // Observe ordering without replacing the production collection behavior.
+      const start = window.SlackExportCollector.prototype.start;
+      window.SlackExportCollector.prototype.start = function (options) {
+        window.collectorStarts.push({ ...options });
+        window.runtimeEvents.push('collector-start');
+        window.activeCollector = this;
+        return start.call(this, options);
+      };
+    });
+    await page.addScriptTag({ path: path.join(extension, file) });
+  }
   const panel = page.locator('#slack-thread-exporter-panel');
   assert.equal(await panel.count(), 1, 'exactly one exporter should be injected');
   return { page, panel, errors };
@@ -78,6 +142,16 @@ async function showFromToolbar(page) {
   await page.evaluate(async () => {
     for (const listener of window.extensionMessageListeners) await listener({ type: 'SE_SHOW' });
   });
+}
+
+async function sendToPanel(page, message) {
+  return page.evaluate(async data => {
+    for (const listener of window.extensionMessageListeners) {
+      const response = listener(data);
+      if (response !== undefined) return await response;
+    }
+    return null;
+  }, message);
 }
 
 async function checkTargets(page, scenario) {
@@ -296,15 +370,137 @@ async function smallViewports(browser) {
   } finally { await page.close(); }
 }
 
+async function persistenceAndRemoteStop(browser) {
+  const { page, panel, errors } = await createPage(browser, { runtimeOptions: { checkpointDelayMs: 200, endDelayMs: 400, monitorDelayMs: 350 } });
+  try {
+    await panel.locator('#position').selectOption('current');
+    await panel.locator('#count').fill('2');
+    await setFastDelay(panel);
+    await panel.locator('#start').click();
+    await page.waitForFunction(() => window.mockRuntime.checkpointActive === 1, undefined, { timeout: 15000 });
+    await page.evaluate(() => {
+      // Real collector snapshots, emitted quickly enough to exercise coalescing.
+      for (let index = 0; index < 25; index++) window.activeCollector.report('replies', 'Collecting messages and replies…', { queue_probe: index });
+    });
+    await page.waitForFunction(() => window.mockRuntime.checkpointCompleted.some(message => message.progress?.queue_probe === 24), undefined, { timeout: 5000 });
+    const trace = await page.evaluate(() => ({ events: window.runtimeEvents, starts: window.collectorStarts, max: window.mockRuntime.checkpointMax, probeCount: window.runtimeMessages.filter(message => message.progress?.queue_probe != null).length }));
+    assert.ok(trace.events.indexOf('SE_RUN_BEGIN') < trace.events.indexOf('collector-start'));
+    assert.ok(trace.events.indexOf('collector-start') < trace.events.indexOf('SE_OPEN_MONITOR'), 'collector must start before the monitor tab opens');
+    assert.equal(trace.starts[0].position, 'current', 'the source tab preserves current-position selection');
+    assert.equal(trace.max, 1, 'only one checkpoint may be in flight');
+    assert.ok(trace.probeCount < 25, 'bursts of progress must coalesce instead of enqueueing every snapshot');
+    await page.waitForFunction(() => window.mockRuntime.endInFlight, undefined, { timeout: 30000 });
+    const id = await page.evaluate(() => window.mockJob.id);
+    assert.equal(await page.evaluate(() => window.activeCollector.running), false);
+    assert.deepEqual(await sendToPanel(page, { type: 'SE_RUN_STATUS', runId: id }), { ok: true, runId: id, running: true }, 'the panel remains alive while saving the final result');
+    await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 5000 });
+    assert.deepEqual(await sendToPanel(page, { type: 'SE_RUN_STATUS', runId: id }), { ok: true, runId: id, running: false });
+    const messages = await page.evaluate(() => window.runtimeMessages);
+    const ending = messages.findIndex(message => message.type === 'SE_RUN_END');
+    assert.ok(ending > 0);
+    assert.ok(messages.slice(ending + 1).every(message => message.type !== 'SE_RUN_CHECKPOINT'), 'no checkpoint may overtake END');
+    assert.ok(messages.filter(message => message.type === 'SE_RUN_CHECKPOINT').every(message => message.progress.phase !== 'done'));
+    assert.equal(messages[ending].dataset.threads.length, 2);
+    assert.equal(messages[ending].dataset.status, 'complete');
+    assert.equal(await panel.locator('#monitor').isVisible(), true);
+
+    await panel.locator('#count').fill('5');
+    await panel.locator('#start').click();
+    await page.waitForFunction(() => /^1 \/ 5 threads/.test(document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#summary').textContent), undefined, { timeout: 15000 });
+    const nextId = await page.evaluate(() => window.mockJob.id);
+    assert.equal((await sendToPanel(page, { type: 'SE_STOP_RUN', runId: id })).ok, false, 'a stale run ID cannot stop the current collection');
+    assert.equal((await sendToPanel(page, { type: 'SE_RUN_STATUS', runId: nextId })).running, true);
+    const stoppedQuickly = await page.evaluate(async runId => {
+      for (const listener of window.extensionMessageListeners) {
+        const response = listener({ type: 'SE_STOP_RUN', runId });
+        if (response !== undefined) return { reply: await response, beforeEnd: !window.mockRuntime.endCompleted };
+      }
+    }, nextId);
+    assert.deepEqual(stoppedQuickly.reply, { ok: true });
+    assert.equal(stoppedQuickly.beforeEnd, true, 'remote Stop must acknowledge before final saving finishes');
+    await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 5000 });
+    await panel.locator('#json').click();
+    assert.equal(JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text)).status, 'stopped');
+    assert.deepEqual(errors, []);
+    report.scenarios.push('Persistent run protocol: same-tab start before monitor, coalesced serialized checkpoints, flush before END, live status through final save, and validated immediate remote Stop');
+  } finally { await page.close(); }
+}
+
+async function persistenceFailures(browser) {
+  const { page, panel, errors } = await createPage(browser, { channelCount: 2, runtimeOptions: { failCheckpoints: true, failEnd: true, failMonitor: true } });
+  try {
+    await panel.locator('#count').fill('1');
+    await setFastDelay(panel);
+    await panel.locator('#start').click();
+    await page.waitForFunction(() => /Autosave failed/.test(document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#warning').textContent), undefined, { timeout: 15000 });
+    await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 30000 });
+    assert.match(await panel.locator('#warning').innerText(), /Could not save this export on this device/);
+    assert.match(await panel.locator('#warning').innerText(), /Could not open the progress tab/);
+    await panel.locator('#json').click();
+    const preserved = JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text));
+    assert.equal(preserved.threads.length, 1, 'failed saving must not discard the in-memory result');
+    const before = await page.evaluate(() => window.collectorStarts.length);
+    await page.evaluate(() => { window.mockOptions.beginError = 'Synthetic begin refused.'; });
+    await panel.locator('#count').fill('2');
+    await panel.locator('#start').click();
+    await page.waitForFunction(() => /previous export is still available/.test(document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#status').textContent));
+    assert.equal(await page.evaluate(() => window.collectorStarts.length), before, 'failed BEGIN must not start the collector');
+    await panel.locator('#json').click();
+    assert.deepEqual(JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text)), preserved, 'a refused new collection must retain the previous result');
+    assert.deepEqual(errors, []);
+    report.scenarios.push('Saving/open-monitor failures stay visible, collected text stays downloadable, and a refused BEGIN preserves the previous export');
+  } finally { await page.close(); }
+}
+
+function savedDataset() {
+  const message = (ts, text) => ({ id: ts, ts, author: 'Synthetic author', author_id: 'USYNTHETIC', text, permalink: `https://app.slack.com/client/TEXAMPLE/C0ATDK81Z9N?thread_ts=${ts}`, attachments: [], edited: false });
+  return {
+    schema_version: '1.0', exported_at: '2026-12-06T12:00:00.000Z',
+    source: { workspace_id: 'TEXAMPLE', channel_id: 'C0ATDK81Z9N', channel_name: 'saved-synthetic-channel', url: 'https://app.slack.com/client/TEXAMPLE/C0ATDK81Z9N' },
+    selection: { requested_count: 1, position: 'current', mode: 'auto' }, status: 'complete', stop_reason: 'requested_count_collected', warnings: [],
+    threads: [{ parent: message('1796000000.100000', 'Saved summary'), replies: [message('1796000001.200001', 'Saved structured question')], expected_replies: 1, completeness: 'complete', warnings: [] }],
+  };
+}
+
+async function savedRecovery(browser) {
+  for (const state of ['finished', 'interrupted', 'running']) {
+    const job = { id: 'saved-run', tabId: 7, state, dataset: savedDataset(), options: { count: 1, position: 'current', mode: 'auto', delayMs: 900 }, source: savedDataset().source, error: state === 'interrupted' ? 'Synthetic source tab was closed.' : null };
+    const { page, panel, errors } = await createPage(browser, { runtimeOptions: { job } });
+    try {
+      if (state === 'running') {
+        await page.waitForFunction(() => /another Slack tab/.test(document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#status').textContent));
+        assert.equal(await panel.locator('#downloads').isVisible(), false, 'an active run from another tab must not be adopted');
+      } else {
+        await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 5000 });
+        assert.match(await panel.locator('#status').innerText(), /Recovered/);
+        if (state === 'interrupted') assert.match(await panel.locator('#warning').innerText(), /source tab was closed/);
+        await panel.locator('#json').click();
+        const data = JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text));
+        assert.equal(data.threads[0].parent.text, 'Saved summary');
+        assert.equal(data.status, state === 'interrupted' ? 'partial' : 'complete');
+      }
+      assert.equal(await page.evaluate(() => window.collectorStarts.length), 0, 'opening saved data must never resume collection');
+      assert.equal(await page.evaluate(() => window.fixture.opened.length), 0);
+      assert.equal(await page.evaluate(() => window.runtimeMessages.some(message => message.type === 'SE_RUN_BEGIN')), false);
+      await panel.locator('#monitor').click();
+      assert.equal(await page.evaluate(() => window.runtimeMessages.filter(message => message.type === 'SE_OPEN_MONITOR').length), 1);
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  }
+  report.scenarios.push('Saved finished/interrupted exports recover without execution; an active run in another tab is only linked to its monitor');
+}
+
 async function main() {
   fs.mkdirSync(artifacts, { recursive: true });
   const scenario = process.env.EXPORTER_UI_SCENARIO;
-  if (scenario && !['keyboard', 'modes', 'layout'].includes(scenario)) throw new Error('EXPORTER_UI_SCENARIO must be keyboard, modes, or layout.');
+  if (scenario && !['keyboard', 'modes', 'layout', 'persistence', 'recovery'].includes(scenario)) throw new Error('EXPORTER_UI_SCENARIO must be keyboard, modes, layout, persistence, or recovery.');
   const browser = await firefox.launch({ headless: true, ...(process.env.FIREFOX_PATH ? { executablePath: process.env.FIREFOX_PATH } : {}) });
   try {
     if (!scenario || scenario === 'keyboard') await keyboardAndCollection(browser);
     if (!scenario || scenario === 'modes') await channelModes(browser);
     if (!scenario || scenario === 'layout') await smallViewports(browser);
+    if (!scenario || scenario === 'persistence') { await persistenceAndRemoteStop(browser); await persistenceFailures(browser); }
+    if (!scenario || scenario === 'recovery') await savedRecovery(browser);
     fs.writeFileSync(path.join(artifacts, 'ui-test-report.json'), JSON.stringify(report, null, 2));
     console.log(`PASS: ${report.scenarios.length} Firefox UI/accessibility scenarios with actual DOM parser, collector, and formatter.`);
     for (const scenario of report.scenarios) console.log(`- ${scenario}`);

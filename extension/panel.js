@@ -50,6 +50,8 @@
       .warning { margin-top: 6px; color: #616161; white-space: pre-line; overflow-wrap: anywhere; font-size: 12px; }
       .downloads { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; margin-bottom: 12px; }
       .downloads button { min-width: 0; }
+      #monitor { width: 100%; margin-bottom: 8px; }
+      .run-note { margin-top: 10px; }
       .reopen { padding: 10px 12px; background: #fff; border: 1px solid #bdbdbd; border-radius: 4px; }
       [hidden] { display: none !important; }
       @media (max-height: 600px) { :host { top: 8px; } .panel { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); } }
@@ -59,6 +61,7 @@
       <main>
         <div class="statusbox" id="statusbox"><div id="status" class="status" role="status" aria-live="polite" aria-atomic="true"></div><p id="summary" class="summary" hidden></p><progress id="progress" value="0" max="10" hidden aria-label="Messages collected"></progress><div id="warning" class="warning" hidden></div><p id="export-source" class="hint" hidden></p></div>
         <div class="downloads" id="downloads" aria-label="Download export" hidden><button type="button" id="markdown" aria-label="Download Markdown">Markdown</button><button type="button" id="json" aria-label="Download JSON">JSON</button></div>
+        <button type="button" id="monitor" hidden>Open progress</button>
         <form id="form">
           <fieldset id="settings">
             <label for="count">Messages</label><input id="count" name="count" type="number" inputmode="numeric" min="1" max="1000" step="1" value="10" aria-describedby="count-note" required><p class="hint" id="count-note">1–1,000 main messages. Replies included.</p>
@@ -68,6 +71,7 @@
           </fieldset>
           <div class="actions"><button class="primary" id="start" type="submit">Collect</button><button id="stop" type="button" hidden>Stop &amp; keep partial</button></div>
         </form>
+        <p class="hint run-note">Slack stays open; progress opens in another tab. The last export is saved on this device until the next collection or Clear.</p>
       </main>
     </section>
     <button type="button" id="reopen" class="reopen" hidden>Slack export</button>`;
@@ -85,6 +89,12 @@
   let detectedMode = "threads";
   let opener = null;
   let lastPanelFocus = null;
+  let runId = null;
+  let runEpoch = 0;
+  let checkpointQueue = null;
+  let lastProgress = null;
+  let detailWarning = "";
+  const serviceWarnings = new Map();
 
   function setText(node, value) {
     const text = String(value ?? "");
@@ -98,9 +108,71 @@
     setText($("#status"), message);
   }
 
-  function warning(message) {
-    setText($("#warning"), message || "");
-    $("#warning").hidden = !message;
+  function renderWarnings() {
+    const text = [...new Set([detailWarning, ...serviceWarnings.values()].filter(Boolean))].join("\n");
+    setText($("#warning"), text);
+    $("#warning").hidden = !text;
+    if (text) $("#statusbox").hidden = false;
+  }
+
+  function warning(message) { detailWarning = message || ""; renderWarnings(); }
+
+  function serviceWarning(key, message) {
+    if (message) serviceWarnings.set(key, message);
+    else serviceWarnings.delete(key);
+    renderWarnings();
+  }
+
+  async function request(message) {
+    const result = await api.runtime.sendMessage(message);
+    if (result?.ok !== true) throw new Error(result?.error || "The extension did not confirm the request.");
+    return result;
+  }
+
+  function createCheckpointQueue(id) {
+    let pending = null;
+    let drainPromise = null;
+    let accepting = true;
+    function pump() {
+      if (drainPromise || !pending) return;
+      drainPromise = (async () => {
+        while (pending) {
+          const checkpoint = pending;
+          pending = null;
+          try { await request({ type: "SE_RUN_CHECKPOINT", runId: id, ...checkpoint }); }
+          catch (error) {
+            if (runId === id) serviceWarning("save", `Autosave failed. Keep this Slack tab open and download the result here if saving remains unavailable. ${error.message}`);
+          }
+        }
+      })().finally(() => {
+        drainPromise = null;
+        if (pending) pump();
+      });
+    }
+    return {
+      push(checkpoint) {
+        if (!accepting) return;
+        // At most one request is in flight; newer snapshots replace the queued one.
+        pending = checkpoint;
+        pump();
+      },
+      async flush() {
+        accepting = false;
+        while (drainPromise || pending) {
+          pump();
+          if (drainPromise) await drainPromise;
+        }
+      },
+    };
+  }
+
+  async function openMonitor(ownerId = runId) {
+    try {
+      await request({ type: "SE_OPEN_MONITOR" });
+      if (ownerId === runId) serviceWarning("monitor", "");
+    } catch (error) {
+      if (ownerId === runId) serviceWarning("monitor", `Could not open the progress tab. Collection can continue here. ${error.message}`);
+    }
   }
 
   function refreshContext() {
@@ -169,6 +241,7 @@
   }
 
   function onProgress(event = {}) {
+    lastProgress = { ...event };
     if (!stopping && event.phase !== "done") {
       status(event.phase === "positioning" ? "Finding the latest messages…" : "Collecting messages and replies…");
     }
@@ -181,6 +254,14 @@
     setText($("#summary"), `${collected} / ${requested} threads · ${Number(event.replies || 0)} replies`);
     setText($("#reopen"), `Export: ${collected} / ${requested}`);
     if (event.warning) warning("Some text could not be collected. Details will be included in the export.");
+    if (checkpointQueue && event.phase !== "done") {
+      try {
+        const snapshot = collector?.getSnapshot?.();
+        if (snapshot) checkpointQueue.push({ dataset: snapshot, progress: lastProgress });
+      } catch (error) {
+        serviceWarning("save", `Could not prepare an autosave. Keep this Slack tab open and download the result here. ${error.message}`);
+      }
+    }
   }
 
   function showResult(raw) {
@@ -188,6 +269,7 @@
     const c = dataset.counts;
     $("#summary").hidden = false;
     setText($("#summary"), `${c.captured_threads} / ${c.requested_threads ?? "?"} threads · ${c.captured_replies} replies`);
+    $("#progress").max = Math.max(1, c.requested_threads || c.captured_threads);
     $("#progress").value = c.captured_threads;
     $("#progress").hidden = !c.captured_threads;
     $("#downloads").hidden = !c.captured_threads;
@@ -231,7 +313,12 @@
     }
     const options = { count, position: $("#position").value, mode: detectedMode === "threads" ? $("#mode").value : "auto", delayMs };
     runSource = { ...lastContext };
-    dataset = null;
+    const previousDataset = dataset;
+    runEpoch += 1;
+    runId = null;
+    checkpointQueue = null;
+    lastProgress = null;
+    serviceWarnings.clear();
     $("#downloads").hidden = true;
     $("#export-source").hidden = true;
     warning("");
@@ -241,33 +328,74 @@
     $("#summary").hidden = true;
     setState("loading");
     setRunning(true);
-    status("Starting… Keep this tab open while messages load.");
+    status("Preparing collection…");
     collector = null;
+    let outcome = null;
+    let runError = "";
     try {
+      const begin = await request({ type: "SE_RUN_BEGIN", source: runSource, options });
+      if (typeof begin.runId !== "string" || !begin.runId) throw new Error("The extension did not assign a collection ID.");
+      runId = begin.runId;
+      dataset = null;
+      checkpointQueue = createCheckpointQueue(runId);
+      $("#monitor").hidden = false;
       collector = new globalThis.SlackExportCollector({ onProgress });
-      showResult(await collector.start(options));
+      // Begin work in this same Slack tab before opening the separate monitor.
+      // In particular, the current-position choice must not navigate Slack.
+      const task = collector.start(options);
+      if (stopping) collector.stop();
+      void openMonitor(runId);
+      outcome = await task;
     } catch (error) {
-      const snapshot = collector?.getSnapshot?.();
-      if (snapshot?.threads?.length) showResult({ ...snapshot, status: "error", stop_reason: error?.message || String(error) });
-      else {
+      runError = error?.message || String(error);
+      if (runId) {
+        const snapshot = collector?.getSnapshot?.();
+        if (snapshot) outcome = { ...snapshot, status: "error", stop_reason: runError, warnings: [...(snapshot.warnings || []), runError] };
+        lastProgress = { phase: "error", detail: runError };
+      } else {
+        // A refused begin must not discard an export that is still in memory.
+        if (previousDataset) showResult(previousDataset);
         setState("error");
-        status("Could not collect messages.");
-        warning(error?.message || String(error));
+        status(previousDataset?.threads?.length ? "Could not start. Your previous export is still available." : "Could not start collection.");
+        warning(runError);
         $("#progress").hidden = true;
         setText($("#reopen"), "Slack export — needs attention");
       }
-    } finally { setRunning(false); }
+    } finally {
+      if (runId) {
+        status("Saving export…");
+        try { await checkpointQueue?.flush(); }
+        catch (error) { serviceWarning("save", `Autosave failed. Keep this tab open. ${error.message}`); }
+        try {
+          await request({ type: "SE_RUN_END", runId, dataset: outcome, progress: lastProgress, ...(runError ? { error: runError } : {}) });
+          serviceWarning("save", "");
+        } catch (error) {
+          serviceWarning("save", `Could not save this export on this device. Download it here before closing this Slack tab. ${error.message}`);
+        }
+        checkpointQueue = null;
+        if (outcome) showResult(outcome);
+        else {
+          setState("error");
+          status("Could not collect messages.");
+          warning(runError || "Collection stopped before any messages were captured.");
+          $("#progress").hidden = true;
+          setText($("#reopen"), "Slack export — needs attention");
+        }
+      }
+      setRunning(false);
+    }
   });
 
-  $("#stop").addEventListener("click", () => {
-    if (!collector || !running || stopping) return;
+  function stopRun() {
+    if (!running || stopping) return;
     stopping = true;
     // Keep focus on the control while stopping; a disabled button loses focus.
     $("#stop").setAttribute("aria-disabled", "true");
     setText($("#stop"), "Stopping…");
     status("Stopping and keeping captured messages…");
-    collector.stop();
-  });
+    collector?.stop();
+  }
+  $("#stop").addEventListener("click", stopRun);
 
   async function download(fileFormat) {
     if (!dataset) return;
@@ -300,8 +428,15 @@
   $("#reopen").addEventListener("click", show);
   $("#markdown").addEventListener("click", () => download("md"));
   $("#json").addEventListener("click", () => download("json"));
+  $("#monitor").addEventListener("click", () => { void openMonitor(); });
   api?.runtime?.onMessage?.addListener((message) => {
     if (message?.type === "SE_SHOW") { show(); return Promise.resolve({ ok: true }); }
+    if (message?.type === "SE_RUN_STATUS" || message?.type === "SE_STOP_RUN") {
+      if (!runId || message.runId !== runId) return Promise.resolve({ ok: false, error: "This collection does not belong to this Slack tab." });
+      if (message.type === "SE_STOP_RUN") { stopRun(); return Promise.resolve({ ok: true }); }
+      // Remain alive through the final checkpoint flush and END acknowledgement.
+      return Promise.resolve({ ok: true, runId, running });
+    }
     return undefined;
   });
   // Slack navigates without reloading the document. Refresh only an idle,
@@ -312,4 +447,35 @@
   }, 1000);
   globalThis.SlackExportPanel = Object.freeze({ show, minimize });
   show();
+
+  async function restoreSavedExport() {
+    const epoch = runEpoch;
+    try {
+      const response = await request({ type: "SE_GET_JOB" });
+      if (runEpoch !== epoch || running) return;
+      const job = response.job;
+      if (!job) return;
+      $("#monitor").hidden = false;
+      if (["finished", "interrupted"].includes(job.state) && Array.isArray(job.dataset?.threads)) {
+        const restored = job.state === "interrupted" ? {
+          ...job.dataset,
+          status: "partial",
+          warnings: [...(job.dataset.warnings || []), job.error || "Collection was interrupted; only saved messages were recovered."],
+        } : job.dataset;
+        showResult(restored);
+        if (restored.threads.length) status(job.state === "interrupted" ? "Recovered partial export. Collection was interrupted." : "Recovered export. Ready to download.");
+        refreshContext();
+        setText($("#start"), restored.threads.length ? "Collect again" : "Collect");
+      } else if (["running", "stopping"].includes(job.state)) {
+        status("A collection is running in another Slack tab. Open progress to follow it.");
+      } else if (job.error) {
+        setState("error");
+        status("The saved collection ended before messages were captured.");
+        warning(job.error);
+      }
+    } catch (error) {
+      if (runEpoch === epoch && !running) serviceWarning("load", `Could not load the saved export. ${error.message}`);
+    }
+  }
+  void restoreSavedExport();
 })();

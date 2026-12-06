@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Real Firefox toolbar -> extension sandbox -> local Markdown/JSON downloads.
+"""Real Firefox toolbar -> hidden Slack DOM collection -> durable export monitor.
 
-Requires marionette_driver (pip) and an installed Firefox binary. FIREFOX_PATH
-can select Firefox; otherwise the project's Playwright Firefox is used.
+Requires marionette_driver (pip) and standard desktop Firefox. FIREFOX_PATH
+can select Firefox; otherwise the system executable is used. Playwright's
+patched Firefox is unsuitable because it forces background documents visible.
 Only an invented Slack fixture is served. An isolated proxy handles Slack
 locally and refuses every other destination; it never forwards Internet traffic.
 The OS file chooser is replaced by a test-only picker returning a temporary
@@ -15,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import select
+import shutil
 import socket
 import socketserver
 import ssl
@@ -180,13 +182,79 @@ def install_picker(driver, downloads):
     """, [str(downloads)])
 
 
+def click_action(driver, action_id):
+    with driver.using_context("chrome"):
+        wait_for(lambda: driver.find_element(By.ID, action_id))
+        driver.find_element(By.CSS_SELECTOR, f'#{action_id} .unified-extensions-item-action-button').click()
+
+
+def monitor_handle(driver):
+    for handle in driver.window_handles:
+        # Reading a background context must not activate its tab.
+        driver.switch_to_window(handle, focus=False)
+        url = driver.get_url()
+        if url.startswith("moz-extension://") and "/monitor.html" in url:
+            return handle
+    return None
+
+
+def enter_monitor(driver):
+    handle = wait_for(lambda: monitor_handle(driver))
+    driver.switch_to_window(handle, focus=False)
+    wait_for(lambda: driver.find_element(By.ID, "monitor"))
+    return handle
+
+
+def monitor_state(driver):
+    return driver.find_element(By.ID, "monitor").get_attribute("data-state")
+
+
+def assert_source_hidden(driver, source, monitor):
+    active_before = chrome(driver, "return gBrowser.selectedBrowser.currentURI.spec;")
+    assert "/monitor.html" in active_before, active_before
+    driver.switch_to_window(source, focus=False)
+    state = driver.execute_script("return {hidden: document.hidden, visibility: document.visibilityState};")
+    active_after = chrome(driver, "return gBrowser.selectedBrowser.currentURI.spec;")
+    driver.switch_to_window(monitor, focus=False)
+    assert active_after == active_before, "The test accidentally activated the Slack source tab."
+    assert state == {"hidden": True, "visibility": "hidden"}, state
+
+
+def blank_tab(driver):
+    before = set(driver.window_handles)
+    chrome(driver, """
+      const tab = gBrowser.addTab('about:blank', {
+        triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal()
+      });
+      gBrowser.selectedTab = tab;
+    """)
+    handle = wait_for(lambda: next(iter(set(driver.window_handles) - before), None))
+    driver.switch_to_window(handle, focus=False)
+    return handle
+
+
+def source_panel(driver, source):
+    driver.switch_to_window(source, focus=False)
+    shadow = wait_for(lambda: driver.find_element(By.ID, "slack-thread-exporter-panel")).shadow_root
+    wait_for(lambda: shadow.find_element(By.ID, "count").is_enabled())
+    return shadow
+
+
+def download(driver, downloads, kind):
+    suffix = "json" if kind == "json" else "md"
+    before = set(downloads.glob(f"*.{suffix}"))
+    driver.find_element(By.ID, kind).click()
+    file = wait_for(lambda: next(iter(set(downloads.glob(f"*.{suffix}")) - before), None))
+    return json.loads(file.read_text()) if kind == "json" else file.read_text()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--firefox", default=os.environ.get("FIREFOX_PATH"))
     args = parser.parse_args()
-    binary = args.firefox or subprocess.check_output(
-        ["node", "-e", "process.stdout.write(require('playwright').firefox.executablePath())"], cwd=ROOT, text=True)
-    assert Path(binary).is_file(), "Install Playwright Firefox or set FIREFOX_PATH."
+    binary = args.firefox or shutil.which("firefox")
+    if not binary or not Path(binary).is_file():
+        parser.error("Set FIREFOX_PATH to a standard Firefox desktop binary (not the Playwright-patched build).")
     with tempfile.TemporaryDirectory(prefix="slack-extension-entry-") as temp:
         folder = Path(temp)
         profile = folder / "profile"
@@ -237,6 +305,14 @@ def main():
             driver.start_session({"acceptInsecureCerts": True})
             driver.timeout.page_load = 30
             driver.timeout.script = 30
+            patched = chrome(driver, """
+              try {
+                Cc['@mozilla.org/chrome/chrome-registry;1'].getService(Ci.nsIChromeRegistry)
+                  .convertChromeURL(Services.io.newURI('chrome://juggler/content/content/main.js'));
+                return true;
+              } catch (_) { return false; }
+            """)
+            assert not patched, "Playwright's Firefox forces background tabs visible. Select standard Firefox with FIREFOX_PATH."
             addon = folder / "extension.zip"
             with zipfile.ZipFile(addon, "w", zipfile.ZIP_DEFLATED) as archive:
                 for file in (ROOT / "extension").rglob("*"):
@@ -246,61 +322,111 @@ def main():
             driver.navigate(URL)
             wait_for(lambda: driver.find_element(By.CSS_SELECTOR, '.p-message_pane [data-qa="message_container"]'))
             assert driver.get_url() == URL
+            source = driver.current_window_handle
             print("PASS: real temporary add-on installed; synthetic Slack loaded through local-only proxy.", flush=True)
             action_id = chrome(driver, r"""
               const id = arguments[0].replace(/[^a-zA-Z0-9_-]/g, '_') + '-browser-action';
               CustomizableUI.addWidgetToArea(id, CustomizableUI.AREA_NAVBAR);
               return id;
             """, [ADDON_ID])
-            with driver.using_context("chrome"):
-                wait_for(lambda: driver.find_element(By.ID, action_id))
-                node = driver.find_element(By.CSS_SELECTOR, f'#{action_id} .unified-extensions-item-action-button')
-                node.click()
-            host = wait_for(lambda: driver.find_element(By.ID, "slack-thread-exporter-panel"))
-            shadow = host.shadow_root
+            click_action(driver, action_id)
+            shadow = source_panel(driver, source)
             count = shadow.find_element(By.ID, "count")
             count.clear()
             count.send_keys("2")
             print("PASS: actual toolbar click ran background injection and created the closed-shadow UI.", flush=True)
             shadow.find_element(By.ID, "start").click()
-            wait_for(lambda: not shadow.find_element(By.ID, "downloads").get_attribute("hidden"), timeout=50)
-            summary = shadow.find_element(By.ID, "summary").text
+            monitor = enter_monitor(driver)
+            wait_for(lambda: monitor_state(driver) == "running")
+            assert_source_hidden(driver, source, monitor)
+            wait_for(lambda: monitor_state(driver) == "finished", timeout=75)
+            summary = driver.find_element(By.ID, "summary").text
             assert "2" in summary and "4" in summary, summary
+            assert_source_hidden(driver, source, monitor)
+            print("PASS: source document.hidden stayed true while the real collector completed 2 parents and 4 replies.", flush=True)
             install_picker(driver, downloads)
-            shadow.find_element(By.ID, "json").click()
-            json_file = wait_for(lambda: next(iter(downloads.glob("*.json")), None), timeout=20)
-            data = json.loads(json_file.read_text())
+            data = download(driver, downloads, "json")
             assert data["counts"]["captured_threads"] == 2
             assert data["counts"]["captured_replies"] == 4
+            assert [item["parent"]["text"] for item in data["threads"]] == ["Question summary 3", "Question summary 4"]
             assert data["threads"][0]["question"]["text"].startswith("Structured question")
-            shadow.find_element(By.ID, "markdown").click()
-            markdown_file = wait_for(lambda: next(iter(downloads.glob("*.md")), None), timeout=20)
-            assert "Structured question" in markdown_file.read_text()
-            print("PASS: production download messages, background Blob URLs and Firefox downloads API saved valid JSON and Markdown.", flush=True)
-            shadow.find_element(By.ID, "minimize").click()
-            with driver.using_context("chrome"):
-                driver.find_element(By.CSS_SELECTOR, f'#{action_id} .unified-extensions-item-action-button').click()
-            wait_for(lambda: shadow.find_element(By.ID, "json").is_displayed())
-            assert len(driver.find_elements(By.ID, "slack-thread-exporter-panel")) == 1
-            print("PASS: toolbar reopened the existing completed export without duplicate UI or data loss.", flush=True)
+            assert "Structured question" in download(driver, downloads, "markdown")
+            print("PASS: monitor used real extension messages, Blob URLs and Firefox downloads to save JSON and Markdown.", flush=True)
+
+            # Close the monitor, then reopen it from a non-Slack tab. No data is
+            # obtained from page globals or mocked extension APIs.
+            blank = blank_tab(driver)
+            driver.switch_to_window(monitor, focus=False)
+            driver.close()
+            driver.switch_to_window(blank, focus=True)
+            assert driver.get_url() == "about:blank"
+            click_action(driver, action_id)
+            monitor = enter_monitor(driver)
+            wait_for(lambda: monitor_state(driver) == "finished")
+            assert "4" in driver.find_element(By.ID, "summary").text
+            print("PASS: closing monitor and reopening through the toolbar on about:blank recovered the saved result.", flush=True)
+
+            # Start a second run from the real source panel; stop it in the
+            # monitor while Slack is still in the background.
+            driver.find_element(By.ID, "focus-source").click()
+            shadow = source_panel(driver, source)
+            count = shadow.find_element(By.ID, "count")
             count.clear()
             count.send_keys("5")
-            before = set(downloads.glob("*.json"))
             shadow.find_element(By.ID, "start").click()
-            wait_for(lambda: int(shadow.find_element(By.ID, "progress").get_attribute("value") or 0) >= 1)
-            shadow.find_element(By.ID, "stop").click()
-            wait_for(lambda: shadow.find_element(By.ID, "json").is_displayed())
-            shadow.find_element(By.ID, "json").click()
-            partial_file = wait_for(lambda: next(iter(set(downloads.glob("*.json")) - before), None))
-            partial = json.loads(partial_file.read_text())
+            monitor = enter_monitor(driver)
+            wait_for(lambda: monitor_state(driver) == "running")
+            wait_for(lambda: int(driver.find_element(By.ID, "progress").get_attribute("value") or 0) >= 1)
+            assert_source_hidden(driver, source, monitor)
+            driver.find_element(By.ID, "stop").click()
+            wait_for(lambda: monitor_state(driver) == "finished")
+            partial = download(driver, downloads, "json")
             assert partial["status"] == "stopped"
             assert 0 < partial["counts"]["captured_threads"] < 5
-            print("PASS: actual Stop preserved a partial result and its JSON was saved by Firefox.", flush=True)
+            print("PASS: Stop in monitor retained a partial export from the hidden Slack tab and saved valid JSON.", flush=True)
+
+            # Reload the hidden source during another job after a checkpoint
+            # is visible. The last captured work must survive that document.
+            driver.find_element(By.ID, "focus-source").click()
+            shadow = source_panel(driver, source)
+            shadow.find_element(By.ID, "start").click()
+            monitor = enter_monitor(driver)
+            wait_for(lambda: monitor_state(driver) == "running")
+            wait_for(lambda: int(driver.find_element(By.ID, "progress").get_attribute("value") or 0) >= 1)
+            assert_source_hidden(driver, source, monitor)
+            driver.switch_to_window(source, focus=False)
+            driver.refresh()
+            driver.switch_to_window(monitor, focus=False)
+            wait_for(lambda: monitor_state(driver) == "interrupted")
+            interrupted = download(driver, downloads, "json")
+            assert interrupted["status"] != "complete"
+            assert len(interrupted["threads"]) > 0
+            assert interrupted["stop_reason"] in {"source_tab_reloaded", "source_tab_closed", "collector_unavailable"}
+            print("PASS: reloading hidden Slack marked the run interrupted and retained a downloadable checkpoint.", flush=True)
+
+            # Remove both old tabs entirely; storage must recover from only a
+            # toolbar click on a fresh blank tab, and Clear must persist too.
+            driver.switch_to_window(source, focus=False)
+            driver.close()
+            driver.switch_to_window(monitor, focus=False)
+            driver.close()
+            driver.switch_to_window(blank, focus=True)
+            click_action(driver, action_id)
+            monitor = enter_monitor(driver)
+            wait_for(lambda: monitor_state(driver) == "interrupted")
+            assert driver.find_element(By.ID, "json").is_enabled()
+            driver.find_element(By.ID, "clear").click()
+            wait_for(lambda: monitor_state(driver) == "empty")
+            driver.refresh()
+            wait_for(lambda: monitor_state(driver) == "empty")
+            assert not driver.find_element(By.ID, "downloads").is_displayed()
+            print("PASS: checkpoint survived closing Slack and monitor; reopening recovered it and Clear removed it persistently.", flush=True)
             chooser_calls = chrome(driver, "return window.__exporterTestPickerCalls;")
-            assert len(chooser_calls) == 3
+            assert len(chooser_calls) == 4
             assert all(call["mode"] == 1 for call in chooser_calls), chooser_calls
             print(json.dumps({"browser": chrome(driver, "return Services.appinfo.version;"), "addon_id": ADDON_ID,
-                              "local_fixture_requests": len(fixture.served), "downloaded_files": 3,
+                              "local_fixture_requests": len(fixture.served), "downloaded_files": 4,
+                              "hidden_source": True, "reload_checkpoint_recovery": True,
                               "native_file_picker": "test replacement; actual OS chooser not exercised",
                               "live_slack": False}), flush=True)
         except Exception:
