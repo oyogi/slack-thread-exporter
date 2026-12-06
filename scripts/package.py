@@ -14,7 +14,7 @@ OUTPUT = ROOT / "dist"
 def source_files():
     """Use the reviewed Git index when present; exclude generated/user files."""
     allowed_roots = {"extension", "tests", "scripts", "examples"}
-    allowed_top = {".gitignore", "README.md", "VALIDATION.md", "CHANGELOG.md", "package.json", "package-lock.json"}
+    allowed_top = {".gitignore", "README.md", "README.en.md", "LICENSE", "VALIDATION.md", "CHANGELOG.md", "package.json", "package-lock.json"}
     allowed_suffixes = {".js", ".cjs", ".py", ".svg", ".json", ".md", ".txt", ".html", ".css"}
     if (ROOT / ".git").exists():
         names = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
@@ -40,7 +40,11 @@ def source_files():
 def main():
     manifest = json.loads((EXTENSION / "manifest.json").read_text())
     assert manifest["manifest_version"] == 3
-    assert manifest["name"] == "Slack Thread Exporter"
+    assert manifest["name"] == "__MSG_appName__"
+    assert manifest["default_locale"] == "en"
+    for locale in ("en", "pt_BR"):
+        messages = json.loads((EXTENSION / "_locales" / locale / "messages.json").read_text())
+        assert messages["appName"]["message"]
     version = manifest["version"]
     assert re.fullmatch(r"\d+\.\d+\.\d+", version)
     sources = source_files()
@@ -50,7 +54,8 @@ def main():
         for file in sources:
             if file.is_relative_to(EXTENSION):
                 archive.write(file, file.relative_to(EXTENSION))
-        archive.write(ROOT / "README.md", "README.md")
+        for name in ("README.md", "README.en.md", "LICENSE", "VALIDATION.md", "CHANGELOG.md"):
+            archive.write(ROOT / name, name)
     source = OUTPUT / f"slack-thread-exporter-source-v{version}.zip"
     with zipfile.ZipFile(source, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for file in sources:

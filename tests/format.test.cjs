@@ -82,13 +82,14 @@ test('missing and incomplete question threads cannot be silently represented as 
   raw.threads[0].warnings.push('Thread did not load completely');
   const partial = local(format.enrich(raw));
   assert.equal(partial.threads[0].mapping_status, 'provisional');
-  assert.match(format.toMarkdown(raw), /Earlier replies may be missing/);
+  assert.equal(JSON.parse(format.toJSON(raw)).threads[0].mapping_status, 'provisional');
+  assert.match(partial.mapping_note, /earlier replies may be missing/);
   raw.threads[0].replies = [];
   const empty = local(format.enrich(raw));
   assert.equal(empty.threads[0].question, null);
   assert.deepEqual(empty.threads[0].answers, []);
   assert.equal(empty.status, 'partial');
-  assert.match(format.toMarkdown(raw), /\[Not captured\.\]/);
+  assert.equal(JSON.parse(format.toJSON(raw)).threads[0].question, null);
 });
 
 test('JSON round-trip retains Unicode, multiline code, attachment metadata, and exact IDs', () => {
@@ -100,25 +101,24 @@ test('JSON round-trip retains Unicode, multiline code, attachment metadata, and 
   assert.equal(roundtrip.threads[0].question.text, text);
   assert.equal(roundtrip.threads[0].question.ts, '1796000001.000001');
   assert.deepEqual(roundtrip.threads[0].question.attachments, raw.threads[0].replies[1].attachments);
-  const markdown = format.toMarkdown(raw);
-  assert.match(markdown, /> if \(a < b\) \{\n>   return "✓";/);
-  assert.match(markdown, /https:\/\/example\.com\/reference/);
-  assert.match(markdown, /quoted data/);
+  assert.match(roundtrip.analysis_note, /quoted data/);
 });
 
-test('Markdown includes counts and warnings, safely handles labels, and does not emit dangerous links', () => {
+test('JSON includes counts and warnings while preserving source text as data', () => {
   const raw = dataset();
   raw.source.channel_name = 'A\n# misleading heading';
   raw.status = 'stopped';
   raw.selection.requested_count = 20;
   raw.warnings.push('User stopped the collection');
   raw.threads[0].parent.permalink = 'javascript:alert(1)';
-  const markdown = format.toMarkdown(raw);
-  assert.match(markdown, /1 of 20 requested parent messages; 2 replies/);
-  assert.match(markdown, /Run status:\*\* stopped/);
-  assert.match(markdown, /User stopped the collection/);
-  assert.doesNotMatch(markdown, /javascript:/);
-  assert.doesNotMatch(markdown, /^# misleading heading/m);
+  const result = JSON.parse(format.toJSON(raw));
+  assert.equal(result.counts.captured_threads, 1);
+  assert.equal(result.counts.requested_threads, 20);
+  assert.equal(result.counts.captured_replies, 2);
+  assert.equal(result.status, 'stopped');
+  assert.deepEqual(result.warnings, ['User stopped the collection']);
+  assert.equal(result.source.channel_name, raw.source.channel_name);
+  assert.equal(result.threads[0].parent.permalink, raw.threads[0].parent.permalink);
 });
 
 test('repeated enrichment is stable and export filenames cannot escape the downloads directory', () => {

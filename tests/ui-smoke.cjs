@@ -11,7 +11,15 @@ const { firefox } = require('playwright');
 const { installSlackFixture } = require('./slack-fixture.cjs');
 
 const extension = path.resolve(__dirname, '../extension');
-const artifacts = path.resolve(process.env.EXPORTER_SCREENSHOT_DIR || path.join(os.tmpdir(), 'slack-exporter-ui-smoke'));
+const artifactRoot = path.resolve(process.env.EXPORTER_SCREENSHOT_DIR || path.join(os.tmpdir(), 'slack-exporter-ui-smoke'));
+let artifacts = artifactRoot;
+let activeLocale = 'en';
+const catalogs = Object.fromEntries(['en', 'pt_BR'].map(locale => [locale, JSON.parse(fs.readFileSync(path.join(extension, '_locales', locale, 'messages.json'), 'utf8'))]));
+function appText(key, substitutions = []) {
+  const entry = catalogs[activeLocale][key] || catalogs.en[key];
+  assert.ok(entry, `Missing test catalog key: ${key}`);
+  return entry.message.replace(/\$(\d+)/g, (match, index) => String(substitutions[Number(index) - 1] ?? match));
+}
 const report = { scenarios: [], controlMeasurements: [] };
 
 async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { width: 1440, height: 1000 }, runtimeOptions = {}, ...fixtureOptions } = {}) {
@@ -55,6 +63,13 @@ async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { wid
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms || 0));
     const copy = value => value == null ? value : JSON.parse(JSON.stringify(value));
     window.browser = {
+      i18n: {
+        getUILanguage: () => options.locale === 'pt_BR' ? 'pt-BR' : 'en-US',
+        getMessage: (key, substitutions = []) => {
+          const entry = options.catalog[key] || options.englishCatalog[key];
+          return entry ? entry.message.replace(/\$(\d+)/g, (match, index) => String(substitutions[Number(index) - 1] ?? match)) : '';
+        },
+      },
       runtime: {
         sendMessage: async message => {
           window.runtimeMessages.push(copy(message));
@@ -107,8 +122,8 @@ async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { wid
         onMessage: { addListener: fn => window.extensionMessageListeners.push(fn) },
       },
     };
-  }, runtimeOptions);
-  for (const file of ['dom.js', 'export.js', 'collector.js', 'panel.js']) {
+  }, { ...runtimeOptions, locale: activeLocale, catalog: catalogs[activeLocale], englishCatalog: catalogs.en });
+  for (const file of ['i18n.js', 'dom.js', 'export.js', 'collector.js', 'panel.js']) {
     if (file === 'panel.js') await page.evaluate(() => {
       // Observe ordering without replacing the production collection behavior.
       const start = window.SlackExportCollector.prototype.start;
@@ -202,7 +217,15 @@ async function keyboardAndCollection(browser) {
     assert.equal(await panel.locator('#mode').isVisible(), false, 'known question channel should use automatic layout');
     assert.equal(await panel.locator('#status').getAttribute('role'), 'status');
     assert.equal(await panel.locator('[aria-live="polite"]').count(), 1, 'status updates should have one polite live region');
-    assert.match(await panel.locator('#mode-note').innerText(), /question/i);
+    assert.equal(await panel.locator('#mode-note').innerText(), appText('modeQuestions'));
+    assert.equal(await panel.locator('#title').innerText(), appText('appTitle'));
+    assert.equal(await panel.locator('#start').innerText(), appText('collect'));
+    assert.equal(await panel.locator('#markdown').count(), 0);
+    const edge = await panel.locator('.panel').evaluate(element => { const box = element.getBoundingClientRect(); return { top: box.top, right: box.right, width: box.width, viewport: innerWidth, corner: getComputedStyle(element).borderTopRightRadius }; });
+    assert.equal(edge.top, 0);
+    assert.equal(edge.right, edge.viewport);
+    assert.equal(edge.width, 336);
+    assert.equal(edge.corner, '0px');
     await assertFocus(page, 'count', 'opening should focus the first setting');
     await checkTargets(page, 'initial');
     await page.screenshot({ path: path.join(artifacts, 'panel-initial.png') });
@@ -247,25 +270,21 @@ async function keyboardAndCollection(browser) {
     assert.equal(await panel.locator('.panel').isVisible(), true);
     await assertFocus(page, 'stop', 'toolbar reopen while running should restore Stop');
     await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 30000 });
-    assert.match(await panel.locator('#summary').innerText(), /2 \/ 2 threads · 4 replies/);
-    assert.match(await panel.locator('#status').innerText(), /finished|complete|ready/i);
+    assert.equal(await panel.locator('#summary').innerText(), appText('threadSummary', [2, 2, 4]));
+    assert.equal(await panel.locator('#status').innerText(), appText('panelReady'));
     assert.equal(await panel.locator('#warning').isVisible(), false);
     assert.equal(await panel.locator('#count').isDisabled(), false);
-    await assertFocus(page, 'markdown', 'completion should move focused Stop to the first download');
+    await assertFocus(page, 'json', 'completion should move focused Stop to the first download');
     await checkTargets(page, 'complete');
     await page.screenshot({ path: path.join(artifacts, 'panel-complete.png') });
 
     await panel.locator('#json').focus();
     await page.keyboard.press('Enter');
-    await panel.locator('#markdown').focus();
-    await page.keyboard.press('Enter');
     const downloads = await page.evaluate(() => window.downloadMessages);
-    assert.equal(downloads.length, 2);
+    assert.equal(downloads.length, 1);
     assert.equal(downloads[0].type, 'SE_DOWNLOAD');
     assert.equal(downloads[0].mime, 'application/json');
-    assert.equal(downloads[1].mime, 'text/markdown');
     assert.match(downloads[0].filename, /\.json$/);
-    assert.match(downloads[1].filename, /\.md$/);
     const data = JSON.parse(downloads[0].text);
     assert.equal(data.selection.requested_count, 2);
     assert.equal(data.selection.mode, 'auto');
@@ -274,9 +293,7 @@ async function keyboardAndCollection(browser) {
     assert.equal(data.export_mode, 'questions');
     assert.match(data.threads[0].question.text, /Structured question/);
     assert.match(data.threads[0].answers[0].text, /Answer 1/);
-    assert.match(downloads[1].text, /Structured question \/ first captured reply/);
-    assert.doesNotMatch(downloads[1].text, /requested_count_collected/);
-    assert.match(await panel.locator('#status').innerText(), /download requested/i);
+    assert.equal(await panel.locator('#status').innerText(), appText('downloadRequested'));
 
     await page.addScriptTag({ path: path.join(extension, 'panel.js') });
     assert.equal(await page.locator('#slack-thread-exporter-panel').count(), 1);
@@ -289,12 +306,12 @@ async function keyboardAndCollection(browser) {
     assert.equal(await panel.locator('#downloads').isVisible(), false);
     await page.waitForFunction(() => {
       const root = document.querySelector('#slack-thread-exporter-panel').shadowRoot;
-      return /^1 \/ 5 threads/.test(root.querySelector('#summary').textContent);
+      return root.querySelector('#progress').value === 1 && root.querySelector('#progress').max === 5;
     }, undefined, { timeout: 15000 });
     await panel.locator('#stop').focus();
     await page.keyboard.press('Space');
     await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 5000 });
-    assert.match(await panel.locator('#status').innerText(), /stopped/i);
+    assert.equal(await panel.locator('#status').innerText(), appText('stoppedReady'));
     await panel.locator('#json').click();
     const stopped = JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text));
     assert.equal(stopped.status, 'stopped');
@@ -310,7 +327,7 @@ async function channelModes(browser) {
   const review = await createPage(browser, { channelId: 'C0C4AKT9ZDK', channelCount: 2, replyCount: 1 });
   try {
     assert.equal(await review.panel.locator('#mode').isVisible(), false);
-    assert.match(await review.panel.locator('#mode-note').innerText(), /review/i);
+    assert.equal(await review.panel.locator('#mode-note').innerText(), appText('modeReviews'));
     const data = await collectAndDownload(review.panel, review.page, 1, true);
     assert.equal(data.selection.mode, 'auto');
     assert.equal(data.export_mode, 'reviews');
@@ -406,7 +423,7 @@ async function persistenceAndRemoteStop(browser) {
 
     await panel.locator('#count').fill('5');
     await panel.locator('#start').click();
-    await page.waitForFunction(() => /^1 \/ 5 threads/.test(document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#summary').textContent), undefined, { timeout: 15000 });
+    await page.waitForFunction(() => { const progress = document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#progress'); return progress.value === 1 && progress.max === 5; }, undefined, { timeout: 15000 });
     const nextId = await page.evaluate(() => window.mockJob.id);
     assert.equal((await sendToPanel(page, { type: 'SE_STOP_RUN', runId: id })).ok, false, 'a stale run ID cannot stop the current collection');
     assert.equal((await sendToPanel(page, { type: 'SE_RUN_STATUS', runId: nextId })).running, true);
@@ -432,10 +449,10 @@ async function persistenceFailures(browser) {
     await panel.locator('#count').fill('1');
     await setFastDelay(panel);
     await panel.locator('#start').click();
-    await page.waitForFunction(() => /Autosave failed/.test(document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#warning').textContent), undefined, { timeout: 15000 });
+    await page.waitForFunction(expected => document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#warning').textContent.includes(expected), appText('autosaveFailed', ['Synthetic storage quota failure.']), { timeout: 15000 });
     await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 30000 });
-    assert.match(await panel.locator('#warning').innerText(), /Could not save this export on this device/);
-    assert.match(await panel.locator('#warning').innerText(), /Could not open the progress tab/);
+    assert.ok((await panel.locator('#warning').innerText()).includes(appText('exportSaveFailed', ['Synthetic final-save failure.'])));
+    assert.ok((await panel.locator('#warning').innerText()).includes(appText('monitorOpenFailed', ['Synthetic tab-open failure.'])));
     await panel.locator('#json').click();
     const preserved = JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text));
     assert.equal(preserved.threads.length, 1, 'failed saving must not discard the in-memory result');
@@ -443,7 +460,7 @@ async function persistenceFailures(browser) {
     await page.evaluate(() => { window.mockOptions.beginError = 'Synthetic begin refused.'; });
     await panel.locator('#count').fill('2');
     await panel.locator('#start').click();
-    await page.waitForFunction(() => /previous export is still available/.test(document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#status').textContent));
+    await page.waitForFunction(expected => document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#status').textContent === expected, appText('beginFailedPrevious'));
     assert.equal(await page.evaluate(() => window.collectorStarts.length), before, 'failed BEGIN must not start the collector');
     await panel.locator('#json').click();
     assert.deepEqual(JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text)), preserved, 'a refused new collection must retain the previous result');
@@ -468,11 +485,11 @@ async function savedRecovery(browser) {
     const { page, panel, errors } = await createPage(browser, { runtimeOptions: { job } });
     try {
       if (state === 'running') {
-        await page.waitForFunction(() => /another Slack tab/.test(document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#status').textContent));
+        await page.waitForFunction(expected => document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#status').textContent === expected, appText('otherRunActive'));
         assert.equal(await panel.locator('#downloads').isVisible(), false, 'an active run from another tab must not be adopted');
       } else {
         await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 5000 });
-        assert.match(await panel.locator('#status').innerText(), /Recovered/);
+        assert.equal(await panel.locator('#status').innerText(), appText(state === 'interrupted' ? 'recoveredInterrupted' : 'recoveredReady'));
         if (state === 'interrupted') assert.match(await panel.locator('#warning').innerText(), /source tab was closed/);
         await panel.locator('#json').click();
         const data = JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text));
@@ -491,20 +508,29 @@ async function savedRecovery(browser) {
 }
 
 async function main() {
-  fs.mkdirSync(artifacts, { recursive: true });
+  fs.mkdirSync(artifactRoot, { recursive: true });
+  const localeFilter = process.env.EXPORTER_UI_LANGUAGE;
+  if (localeFilter && !['en', 'pt_BR'].includes(localeFilter)) throw new Error('EXPORTER_UI_LANGUAGE must be en or pt_BR.');
   const scenario = process.env.EXPORTER_UI_SCENARIO;
   if (scenario && !['keyboard', 'modes', 'layout', 'persistence', 'recovery'].includes(scenario)) throw new Error('EXPORTER_UI_SCENARIO must be keyboard, modes, layout, persistence, or recovery.');
   const browser = await firefox.launch({ headless: true, ...(process.env.FIREFOX_PATH ? { executablePath: process.env.FIREFOX_PATH } : {}) });
   try {
-    if (!scenario || scenario === 'keyboard') await keyboardAndCollection(browser);
-    if (!scenario || scenario === 'modes') await channelModes(browser);
-    if (!scenario || scenario === 'layout') await smallViewports(browser);
-    if (!scenario || scenario === 'persistence') { await persistenceAndRemoteStop(browser); await persistenceFailures(browser); }
-    if (!scenario || scenario === 'recovery') await savedRecovery(browser);
-    fs.writeFileSync(path.join(artifacts, 'ui-test-report.json'), JSON.stringify(report, null, 2));
+    for (const locale of localeFilter ? [localeFilter] : ['en', 'pt_BR']) {
+      activeLocale = locale;
+      artifacts = path.join(artifactRoot, locale);
+      fs.mkdirSync(artifacts, { recursive: true });
+      const firstScenario = report.scenarios.length;
+      if (!scenario || scenario === 'keyboard') await keyboardAndCollection(browser);
+      if (!scenario || scenario === 'modes') await channelModes(browser);
+      if (!scenario || scenario === 'layout') await smallViewports(browser);
+      if (!scenario || scenario === 'persistence') { await persistenceAndRemoteStop(browser); await persistenceFailures(browser); }
+      if (!scenario || scenario === 'recovery') await savedRecovery(browser);
+      for (let index = firstScenario; index < report.scenarios.length; index++) report.scenarios[index] = `[${locale}] ${report.scenarios[index]}`;
+    }
+    fs.writeFileSync(path.join(artifactRoot, 'ui-test-report.json'), JSON.stringify(report, null, 2));
     console.log(`PASS: ${report.scenarios.length} Firefox UI/accessibility scenarios with actual DOM parser, collector, and formatter.`);
     for (const scenario of report.scenarios) console.log(`- ${scenario}`);
-    console.log(`Screenshots and measurements: ${artifacts} (synthetic messages only).`);
+    console.log(`Screenshots and measurements: ${artifactRoot} (synthetic messages only).`);
   } finally { await browser.close(); }
 }
 

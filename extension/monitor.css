@@ -28,7 +28,7 @@ button:focus-visible, h1:focus-visible { outline: 2px solid #386b9e; outline-off
 .primary { background: #383838; border-color: #383838; color: #fff; }
 .primary:hover:enabled:not([aria-disabled="true"]) { background: #222; }
 .primary:disabled { background: #ededed; border-color: #d0d0d0; }
-.downloads { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; margin-top: 12px; }
+.downloads { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 12px; }
 .downloads button { min-width: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .actions button { flex: 1 1 160px; }

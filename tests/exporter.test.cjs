@@ -223,14 +223,14 @@ test('question exports take the first chronological reply as question and preser
   const raw = makeDataset();
   const result = await page.evaluate(data => {
     const enriched = SlackExportFormat.enrich(data);
-    return { enriched, markdown: SlackExportFormat.toMarkdown(enriched), json: JSON.parse(SlackExportFormat.toJSON(enriched)) };
+    return { enriched, json: JSON.parse(SlackExportFormat.toJSON(enriched)) };
   }, raw);
   assert.equal(result.enriched.threads[0].question.text, 'The structured question');
   assert.equal(result.enriched.threads[0].answers[0].text, 'The answer');
   assert.equal(result.enriched.threads[0].parent.text, 'Question summary');
   assert.equal(result.json.threads[0].replies.length, 2);
-  assert.match(result.markdown, /The structured question/);
-  assert.match(result.markdown, /The answer/);
+  assert.equal(result.json.threads[0].question.text, 'The structured question');
+  assert.equal(result.json.threads[0].answers[0].text, 'The answer');
 });
 
 test('review exports preserve feedback without inventing a verdict; missing questions remain missing', async t => {

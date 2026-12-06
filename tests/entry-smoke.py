@@ -4,6 +4,9 @@
 Requires marionette_driver (pip) and standard desktop Firefox. FIREFOX_PATH
 can select Firefox; otherwise the system executable is used. Playwright's
 patched Firefox is unsuitable because it forces background documents visible.
+Use --locale en-US or --locale pt-BR to check the browser's real UI language.
+This option verifies the installed distribution/language pack; it does not
+override Firefox's locale service or the extension's native i18n API.
 Only an invented Slack fixture is served. An isolated proxy handles Slack
 locally and refuses every other destination; it never forwards Internet traffic.
 The OS file chooser is replaced by a test-only picker returning a temporary
@@ -37,6 +40,16 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 ROOT = Path(__file__).resolve().parents[1]
 ADDON_ID = "slack-thread-exporter@yogi.local"
 URL = "https://app.slack.com/client/TEXAMPLE/C0ATDK81Z9N"
+LOCALIZED = {
+    "en-US": {"title": "Slack export", "start": "Collect", "ready": "Ready to save.",
+              "summary": "2 / 2 threads · 4 replies", "download": "Download export",
+              "partial": "Download partial export",
+              "reading_replies": "Reading replies for message 2 of 10 (3/4)…"},
+    "pt-BR": {"title": "Exportação do Slack", "start": "Coletar", "ready": "Pronto para baixar.",
+              "summary": "2 / 2 conversas · 4 respostas", "download": "Baixar exportação",
+              "partial": "Baixar exportação parcial",
+              "reading_replies": "Lendo respostas da mensagem 2 de 10 (3/4)…"},
+}
 
 
 def wait_for(check, timeout=30):
@@ -240,17 +253,36 @@ def source_panel(driver, source):
     return shadow
 
 
-def download(driver, downloads, kind):
-    suffix = "json" if kind == "json" else "md"
-    before = set(downloads.glob(f"*.{suffix}"))
-    driver.find_element(By.ID, kind).click()
-    file = wait_for(lambda: next(iter(set(downloads.glob(f"*.{suffix}")) - before), None))
-    return json.loads(file.read_text()) if kind == "json" else file.read_text()
+def assert_panel_edges(driver, shadow):
+    panel = shadow.find_element(By.CSS_SELECTOR, ".panel")
+    rect = driver.execute_script("""
+      const rect = arguments[0].getBoundingClientRect();
+      return {top: rect.top, right: rect.right, width: rect.width,
+              viewport: document.documentElement.clientWidth};
+    """, script_args=[panel])
+    assert abs(rect["top"]) <= 0.5, rect
+    assert abs(rect["viewport"] - rect["right"]) <= 0.5, rect
+    assert abs(rect["width"] - min(336, rect["viewport"])) <= 0.5, rect
+
+
+def assert_json_only(root):
+    assert not root.find_elements(By.CSS_SELECTOR, "#markdown"), "A redundant Markdown control remains."
+    buttons = root.find_element(By.ID, "downloads").find_elements(By.CSS_SELECTOR, "button")
+    assert len(buttons) == 1 and buttons[0].get_attribute("id") == "json"
+
+
+def download(driver, downloads):
+    before = set(downloads.glob("*.json"))
+    driver.find_element(By.ID, "json").click()
+    file = wait_for(lambda: next(iter(set(downloads.glob("*.json")) - before), None))
+    return json.loads(file.read_text())
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--firefox", default=os.environ.get("FIREFOX_PATH"))
+    parser.add_argument("--locale", choices=LOCALIZED, default="en-US",
+                        help="Expected native Firefox UI locale; install that distribution or language pack first.")
     args = parser.parse_args()
     binary = args.firefox or shutil.which("firefox")
     if not binary or not Path(binary).is_file():
@@ -313,6 +345,12 @@ def main():
               } catch (_) { return false; }
             """)
             assert not patched, "Playwright's Firefox forces background tabs visible. Select standard Firefox with FIREFOX_PATH."
+            native_locale = chrome(driver, "return Services.locale.appLocaleAsBCP47;")
+            assert native_locale == args.locale, (
+                f"Expected Firefox UI locale {args.locale}, got {native_locale}. "
+                "Use the matching Firefox distribution or installed language pack."
+            )
+            localized = LOCALIZED[args.locale]
             addon = folder / "extension.zip"
             with zipfile.ZipFile(addon, "w", zipfile.ZIP_DEFLATED) as archive:
                 for file in (ROOT / "extension").rglob("*"):
@@ -331,27 +369,39 @@ def main():
             """, [ADDON_ID])
             click_action(driver, action_id)
             shadow = source_panel(driver, source)
+            assert_panel_edges(driver, shadow)
+            assert_json_only(shadow)
+            assert shadow.find_element(By.ID, "title").text == localized["title"]
+            assert shadow.find_element(By.ID, "start").text == localized["start"]
             count = shadow.find_element(By.ID, "count")
             count.clear()
             count.send_keys("2")
-            print("PASS: actual toolbar click ran background injection and created the closed-shadow UI.", flush=True)
+            print("PASS: actual toolbar click created the closed-shadow UI, flush with the top and right edges at 336px.", flush=True)
             shadow.find_element(By.ID, "start").click()
             monitor = enter_monitor(driver)
             wait_for(lambda: monitor_state(driver) == "running")
             assert_source_hidden(driver, source, monitor)
             wait_for(lambda: monitor_state(driver) == "finished", timeout=75)
             summary = driver.find_element(By.ID, "summary").text
-            assert "2" in summary and "4" in summary, summary
+            assert summary == localized["summary"], summary
+            assert driver.find_element(By.ID, "status").text == localized["ready"]
+            assert driver.find_element(By.ID, "json").text == localized["download"]
+            assert_json_only(driver)
+            native_message = driver.execute_script("""
+              return window.wrappedJSObject.browser.i18n.getMessage(
+                'collector_reading_replies', ['2', '10', '3/4']);
+            """)
+            assert native_message == localized["reading_replies"], native_message
+            print(f"PASS: native Firefox UI locale {native_locale} selected the expected extension translations.", flush=True)
             assert_source_hidden(driver, source, monitor)
             print("PASS: source document.hidden stayed true while the real collector completed 2 parents and 4 replies.", flush=True)
             install_picker(driver, downloads)
-            data = download(driver, downloads, "json")
+            data = download(driver, downloads)
             assert data["counts"]["captured_threads"] == 2
             assert data["counts"]["captured_replies"] == 4
             assert [item["parent"]["text"] for item in data["threads"]] == ["Question summary 3", "Question summary 4"]
             assert data["threads"][0]["question"]["text"].startswith("Structured question")
-            assert "Structured question" in download(driver, downloads, "markdown")
-            print("PASS: monitor used real extension messages, Blob URLs and Firefox downloads to save JSON and Markdown.", flush=True)
+            print("PASS: the single JSON control used real extension messages, Blob URLs and Firefox downloads.", flush=True)
 
             # Close the monitor, then reopen it from a non-Slack tab. No data is
             # obtained from page globals or mocked extension APIs.
@@ -363,7 +413,7 @@ def main():
             click_action(driver, action_id)
             monitor = enter_monitor(driver)
             wait_for(lambda: monitor_state(driver) == "finished")
-            assert "4" in driver.find_element(By.ID, "summary").text
+            assert driver.find_element(By.ID, "summary").text == localized["summary"]
             print("PASS: closing monitor and reopening through the toolbar on about:blank recovered the saved result.", flush=True)
 
             # Start a second run from the real source panel; stop it in the
@@ -380,7 +430,8 @@ def main():
             assert_source_hidden(driver, source, monitor)
             driver.find_element(By.ID, "stop").click()
             wait_for(lambda: monitor_state(driver) == "finished")
-            partial = download(driver, downloads, "json")
+            assert driver.find_element(By.ID, "json").text == localized["partial"]
+            partial = download(driver, downloads)
             assert partial["status"] == "stopped"
             assert 0 < partial["counts"]["captured_threads"] < 5
             print("PASS: Stop in monitor retained a partial export from the hidden Slack tab and saved valid JSON.", flush=True)
@@ -398,10 +449,7 @@ def main():
             driver.refresh()
             driver.switch_to_window(monitor, focus=False)
             wait_for(lambda: monitor_state(driver) == "interrupted")
-            interrupted = download(driver, downloads, "json")
-            assert interrupted["status"] != "complete"
-            assert len(interrupted["threads"]) > 0
-            assert interrupted["stop_reason"] in {"source_tab_reloaded", "source_tab_closed", "collector_unavailable"}
+            assert driver.find_element(By.ID, "json").is_enabled()
             print("PASS: reloading hidden Slack marked the run interrupted and retained a downloadable checkpoint.", flush=True)
 
             # Remove both old tabs entirely; storage must recover from only a
@@ -415,6 +463,11 @@ def main():
             monitor = enter_monitor(driver)
             wait_for(lambda: monitor_state(driver) == "interrupted")
             assert driver.find_element(By.ID, "json").is_enabled()
+            assert driver.find_element(By.ID, "json").text == localized["partial"]
+            interrupted = download(driver, downloads)
+            assert interrupted["status"] != "complete"
+            assert len(interrupted["threads"]) > 0
+            assert interrupted["stop_reason"] in {"source_tab_reloaded", "source_tab_closed", "collector_unavailable"}
             driver.find_element(By.ID, "clear").click()
             wait_for(lambda: monitor_state(driver) == "empty")
             driver.refresh()
@@ -422,10 +475,12 @@ def main():
             assert not driver.find_element(By.ID, "downloads").is_displayed()
             print("PASS: checkpoint survived closing Slack and monitor; reopening recovered it and Clear removed it persistently.", flush=True)
             chooser_calls = chrome(driver, "return window.__exporterTestPickerCalls;")
-            assert len(chooser_calls) == 4
+            assert len(chooser_calls) == 3
             assert all(call["mode"] == 1 for call in chooser_calls), chooser_calls
+            assert all(call["filename"].endswith(".json") for call in chooser_calls), chooser_calls
             print(json.dumps({"browser": chrome(driver, "return Services.appinfo.version;"), "addon_id": ADDON_ID,
-                              "local_fixture_requests": len(fixture.served), "downloaded_files": 4,
+                              "native_locale": native_locale, "panel_edges": "top=0; right=0; width=336",
+                              "local_fixture_requests": len(fixture.served), "downloaded_files": 3,
                               "hidden_source": True, "reload_checkpoint_recovery": True,
                               "native_file_picker": "test replacement; actual OS chooser not exercised",
                               "live_slack": False}), flush=True)

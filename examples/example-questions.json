@@ -3,14 +3,14 @@
   "exported_at": "2026-12-05T22:00:00.000Z",
   "source": {
     "workspace_id": "TEXAMPLE",
-    "channel_id": "C0ATDK81Z9N",
+    "channel_id": "CEXAMPLEQUESTIONS",
     "channel_name": "example-questions",
     "url": null
   },
   "selection": {
     "requested_count": 1,
     "position": "latest",
-    "mode": "auto"
+    "mode": "questions"
   },
   "status": "complete",
   "stop_reason": "requested_count_collected",

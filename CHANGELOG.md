@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0
+
+- Added automatic Brazilian Portuguese and English interface localization based on Firefox's language, without translating Slack message contents or changing JSON field names.
+- Anchored the compact panel to the top and right edges of the page while retaining large keyboard- and touch-friendly controls.
+- Standardized downloads on JSON, preserving original parent/reply data and question/review grouping with one download action.
+- Retained background-tab collection, stop with partial results, the progress page, and recovery of the latest local checkpoint.
+- Added a Portuguese main README, an English README, and the MIT license with copyright 2026 Yogi.
+- Standardized the local history's commit messages using Conventional Commits. The first three commits keep their original file trees but have new commit IDs; existing remote histories are not rewritten automatically.
+
 ## 1.2.0
 
 - Added a separate progress tab while collection continues in the original Slack tab, preserving both latest-message and current-position selection.

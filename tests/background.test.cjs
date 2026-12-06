@@ -227,6 +227,7 @@ test("monitor downloads use the same local Blob flow; untrusted senders and MIME
   assert.match(h.state.downloads[0].url, /^blob:/);
   assert.doesNotMatch(h.state.downloads[0].filename, /\//);
   assert.equal((await h.send({ ...msg, mime: "text/html" })).ok, false);
+  assert.equal((await h.send({ ...msg, mime: "text/markdown" })).ok, false);
   assert.equal((await h.send(msg, { ...slackSender, url: "https://example.com/" })).ok, false);
   assert.equal(h.state.downloads.length, 1);
 });

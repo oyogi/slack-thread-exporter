@@ -1,0 +1,539 @@
+{
+  "actionTitle": {
+    "message": "Export Slack threads"
+  },
+  "activeSnapshotWarning": {
+    "message": "This snapshot was saved while collection was still running. More messages or replies may become available."
+  },
+  "appName": {
+    "message": "Slack Thread Exporter"
+  },
+  "appTitle": {
+    "message": "Slack export"
+  },
+  "autosaveFailed": {
+    "message": "Autosave failed. Keep this Slack tab open and download the result here if saving remains unavailable. $1"
+  },
+  "autosaveFlushFailed": {
+    "message": "Autosave failed. Keep this tab open. $1"
+  },
+  "autosavePrepareFailed": {
+    "message": "Could not prepare an autosave. Keep this Slack tab open and download the result here. $1"
+  },
+  "background_action_title": {
+    "message": "Export Slack threads"
+  },
+  "background_already_running": {
+    "message": "Another export is running. Open progress to stop or finish it first."
+  },
+  "background_browser_restarted": {
+    "message": "Firefox restarted. Only the last saved progress was recovered; collection did not restart automatically."
+  },
+  "background_channel_changed": {
+    "message": "The channel changed. Open the exporter in the desired channel again."
+  },
+  "background_collecting_title": {
+    "message": "Slack export is collecting — open progress"
+  },
+  "background_collector_lost": {
+    "message": "The collector is no longer available. Only the last saved progress was recovered; collection did not continue."
+  },
+  "background_download_too_large": {
+    "message": "The export is too large. Collect fewer threads per file."
+  },
+  "background_extension_restarted": {
+    "message": "The extension was updated or reloaded. Only the last saved progress was recovered."
+  },
+  "background_inactive_collector": {
+    "message": "This collector is no longer active."
+  },
+  "background_inject_failed": {
+    "message": "Could not inject the exporter."
+  },
+  "background_invalid_options": {
+    "message": "Choose 1–1,000 messages and a starting point."
+  },
+  "background_no_progress": {
+    "message": "No progress to save yet."
+  },
+  "background_open_channel": {
+    "message": "Open a Slack channel at app.slack.com, then click again."
+  },
+  "background_open_exporter": {
+    "message": "Open the exporter to use this action."
+  },
+  "background_open_failed": {
+    "message": "Could not open exporter. Reload Slack and click the extension again."
+  },
+  "background_open_manually": {
+    "message": "Open Slack manually to start another collection."
+  },
+  "background_save_failed": {
+    "message": "The latest progress could not be saved on this device. Keep the Slack tab open and download from its panel; the last saved snapshot is still available."
+  },
+  "background_saved_title": {
+    "message": "Slack export saved on this device"
+  },
+  "background_snapshot_too_large": {
+    "message": "This export is too large to save. Stop and download from the Slack panel."
+  },
+  "background_stale_run": {
+    "message": "This collection has changed. Reopen progress to see the latest export."
+  },
+  "background_start_failed": {
+    "message": "Collection could not start."
+  },
+  "background_start_in_slack": {
+    "message": "Start collection from a Slack channel."
+  },
+  "background_stop_before_clear": {
+    "message": "Stop collection before clearing its saved export."
+  },
+  "background_tab_changed": {
+    "message": "The original tab no longer shows this Slack channel."
+  },
+  "background_tab_closed": {
+    "message": "The Slack tab was closed. Only the last saved progress was recovered; collection did not continue."
+  },
+  "background_tab_reloaded": {
+    "message": "The Slack tab reloaded or navigated away. Only the last saved progress was recovered; collection did not continue."
+  },
+  "background_unavailable": {
+    "message": "Collector unavailable"
+  },
+  "background_unknown_action": {
+    "message": "Unknown exporter action."
+  },
+  "background_unsupported_format": {
+    "message": "Unsupported export format."
+  },
+  "background_wrong_dataset": {
+    "message": "The saved export does not match this collection."
+  },
+  "beginFailed": {
+    "message": "Could not start collection."
+  },
+  "beginFailedPrevious": {
+    "message": "Could not start. Your previous export is still available."
+  },
+  "checkChannelMessages": {
+    "message": "Check that the channel's messages are visible, then try again."
+  },
+  "clearSavedExport": {
+    "message": "Clear saved export"
+  },
+  "clearSavedFailed": {
+    "message": "Could not clear the saved export. $1"
+  },
+  "collect": {
+    "message": "Collect"
+  },
+  "collectAgain": {
+    "message": "Collect again"
+  },
+  "collectingMessages": {
+    "message": "Collecting messages and replies…"
+  },
+  "collectingPageTitle": {
+    "message": "Collecting · Slack export"
+  },
+  "collectionStoppedEmpty": {
+    "message": "Collection stopped before any messages were captured."
+  },
+  "collector_already_running": {
+    "message": "An export is already running."
+  },
+  "collector_channel_area_hidden": {
+    "message": "The channel is hidden or has no visible scrolling area. Keep the channel visible and retry."
+  },
+  "collector_channel_changed": {
+    "message": "Slack changed channels or workspaces. The export stopped to keep conversations separate."
+  },
+  "collector_collapsed_text": {
+    "message": "At least one message still has collapsed text. Its visible text was saved."
+  },
+  "collector_complete": {
+    "message": "Collection complete. Your JSON export is ready."
+  },
+  "collector_finished_with_notes": {
+    "message": "Collection finished with notes. Available text is ready to download."
+  },
+  "collector_history_limit": {
+    "message": "Requested $1 parent messages, collected $2. Slack did not load more older messages. This may be the start of available history or a loading limit."
+  },
+  "collector_invalid_count": {
+    "message": "Choose a whole number from 1 to 1000."
+  },
+  "collector_latest_not_settled": {
+    "message": "Slack did not settle at the latest messages. Jump to the desired messages in Slack and use Current position."
+  },
+  "collector_list_missing": {
+    "message": "The channel message list is not visible. Open the channel's Messages view, close search results, and try again."
+  },
+  "collector_loading_older": {
+    "message": "Loading older messages ($1/$2)…"
+  },
+  "collector_no_messages": {
+    "message": "No messages are loaded. Wait for Slack to load the channel and try again."
+  },
+  "collector_open_channel": {
+    "message": "Open a Slack channel at app.slack.com before starting."
+  },
+  "collector_opening_message": {
+    "message": "Opening message $1 of $2…"
+  },
+  "collector_parent_moved": {
+    "message": "The parent moved out of the loaded message list before its thread could open."
+  },
+  "collector_parser_missing": {
+    "message": "Slack DOM parser is missing."
+  },
+  "collector_reading_replies": {
+    "message": "Reading replies for message $1 of $2 ($3)…"
+  },
+  "collector_replies_missing": {
+    "message": "Slack showed $1 replies, but $2 were collected before loading stopped or timed out."
+  },
+  "collector_reply_button_missing": {
+    "message": "No reply button was available. No thread replies could be verified."
+  },
+  "collector_scrollbar_lost": {
+    "message": "The channel scrollbar disappeared."
+  },
+  "collector_scrollbar_missing": {
+    "message": "Cannot find Slack's message scrollbar. Try Current position or reload Slack."
+  },
+  "collector_scrollbar_unavailable": {
+    "message": "The channel scrollbar is unavailable; collected messages were kept."
+  },
+  "collector_seeking_latest": {
+    "message": "Moving to the latest messages…"
+  },
+  "collector_stopped": {
+    "message": "Stopped by you; collected messages were kept."
+  },
+  "collector_thread_area_hidden": {
+    "message": "The thread is hidden or has no visible scrolling area. Keep the channel visible and retry."
+  },
+  "collector_thread_changed": {
+    "message": "The open thread changed while collecting. Collection of this thread stopped."
+  },
+  "collector_thread_closed": {
+    "message": "The thread panel closed before all replies were collected."
+  },
+  "collector_thread_disappeared": {
+    "message": "The thread panel disappeared."
+  },
+  "collector_thread_incomplete": {
+    "message": "A thread could not be fully collected; its available text was kept."
+  },
+  "collector_thread_timeout": {
+    "message": "The thread did not show the matching parent message in time. No replies from another thread were used. Try a larger loading delay."
+  },
+  "collector_unknown_reply_count": {
+    "message": "Slack did not expose a reliable reply count. The replies that loaded were saved; completeness is unknown."
+  },
+  "collector_unverified_reply": {
+    "message": "A reply without verifiable thread membership was skipped while the parent was offscreen."
+  },
+  "collector_wrong_channel": {
+    "message": "A message from a different channel appeared in the thread."
+  },
+  "collector_wrong_thread": {
+    "message": "Slack displayed a reply belonging to a different thread."
+  },
+  "couldNotCollect": {
+    "message": "Could not collect messages."
+  },
+  "countHint": {
+    "message": "1–1,000 main messages. Replies included."
+  },
+  "currentThenOlder": {
+    "message": "Current position, then older"
+  },
+  "downloadCouldNotStart": {
+    "message": "The download could not be started."
+  },
+  "downloadExport": {
+    "message": "Download export"
+  },
+  "downloadFailed": {
+    "message": "Download failed. $1"
+  },
+  "downloadFailedAvailable": {
+    "message": "Download could not start. Your export is still available."
+  },
+  "downloadPartialExport": {
+    "message": "Download partial export"
+  },
+  "downloadRequested": {
+    "message": "Export download requested."
+  },
+  "exportCount": {
+    "message": "Export: $1 / $2"
+  },
+  "exportProgress": {
+    "message": "Export progress"
+  },
+  "exportSaveFailed": {
+    "message": "Could not save this export on this device. Download it here before closing this Slack tab. $1"
+  },
+  "export_channel_changed": {
+    "message": "The channel or workspace changed, so collection stopped to keep conversations separate."
+  },
+  "export_collection_error": {
+    "message": "Collection encountered an error. See the export warnings for details."
+  },
+  "export_in_progress": {
+    "message": "Collection has not finished."
+  },
+  "export_no_more_loaded_messages": {
+    "message": "Slack did not load more messages before the requested count was reached."
+  },
+  "export_no_threads": {
+    "message": "No collected threads are available to export."
+  },
+  "export_requested_count_collected": {
+    "message": "The requested number of parent messages was collected."
+  },
+  "export_some_threads_incomplete": {
+    "message": "Some threads have missing or unverified replies. See the notes on those threads."
+  },
+  "export_user_stopped": {
+    "message": "You stopped collection; the captured messages were retained."
+  },
+  "findingLatest": {
+    "message": "Finding the latest messages…"
+  },
+  "interruptedBeforeSaved": {
+    "message": "Collection interrupted before any messages were saved."
+  },
+  "interruptedBrowserRestarted": {
+    "message": "Firefox restarted before collection finished. The last saved snapshot is available below."
+  },
+  "interruptedCollectorUnavailable": {
+    "message": "The collector is no longer available in the Slack tab. The last captured messages were kept."
+  },
+  "interruptedSnapshotReady": {
+    "message": "Collection interrupted. The last snapshot is ready to save."
+  },
+  "interruptedSnapshotWarning": {
+    "message": "Collection was interrupted. This file contains the last captured snapshot; collection has not resumed."
+  },
+  "interruptedTabClosed": {
+    "message": "The Slack tab was closed. You can save the last captured messages below."
+  },
+  "interruptedTabReloaded": {
+    "message": "The Slack tab was reloaded. You can save the last captured messages below."
+  },
+  "invalidOptions": {
+    "message": "Choose 1–1,000 messages and a wait of 300–5,000 ms."
+  },
+  "jsonHint": {
+    "message": "JSON file, ready for an LLM."
+  },
+  "keepSourceOpen": {
+    "message": "Keep Firefox and the Slack tab open. You can use other tabs."
+  },
+  "lastUpdate": {
+    "message": "Last update: $1"
+  },
+  "latestThenOlder": {
+    "message": "Latest messages, then older"
+  },
+  "loadingOptions": {
+    "message": "Loading options"
+  },
+  "loadingSavedExport": {
+    "message": "Loading saved export…"
+  },
+  "mainMessagesCaptured": {
+    "message": "Main messages captured"
+  },
+  "manifestDescription": {
+    "message": "Export Slack messages and replies to a local JSON file."
+  },
+  "messagesCollected": {
+    "message": "Messages collected"
+  },
+  "messagesLabel": {
+    "message": "Messages"
+  },
+  "minimize": {
+    "message": "Minimize"
+  },
+  "minimizeExport": {
+    "message": "Minimize Slack export"
+  },
+  "missingCollectionId": {
+    "message": "The extension did not assign a collection ID."
+  },
+  "modeQuestions": {
+    "message": "Questions + answers"
+  },
+  "modeReviews": {
+    "message": "Tasks + review feedback"
+  },
+  "modeThreads": {
+    "message": "Messages + replies"
+  },
+  "monitorEmptyHint": {
+    "message": "Open a Slack channel and choose Collect from the extension button. Your latest export will appear here."
+  },
+  "monitorOpenFailed": {
+    "message": "Could not open the progress tab. Collection can continue here. $1"
+  },
+  "monitorPersistenceHint": {
+    "message": "The latest export stays saved in this browser until the next collection or you clear it."
+  },
+  "monitorReady": {
+    "message": "Ready to save."
+  },
+  "monitorStopping": {
+    "message": "Stopping. Captured messages will be kept."
+  },
+  "needsAttention": {
+    "message": "Slack export — needs attention"
+  },
+  "newExportToCollectMore": {
+    "message": "To collect more, start a new export in Slack."
+  },
+  "noMessagesCaptured": {
+    "message": "No messages were captured."
+  },
+  "noMessagesCollected": {
+    "message": "No messages collected."
+  },
+  "noSavedExport": {
+    "message": "No saved export."
+  },
+  "openChannelToCollect": {
+    "message": "Open a Slack channel to collect messages."
+  },
+  "openFromExtension": {
+    "message": "Open this page from the Slack Thread Exporter extension."
+  },
+  "openProgress": {
+    "message": "Open progress"
+  },
+  "openSlackChannel": {
+    "message": "Open a Slack channel."
+  },
+  "openSlackTab": {
+    "message": "Open Slack tab"
+  },
+  "otherRunActive": {
+    "message": "A collection is running in another Slack tab. Open progress to follow it."
+  },
+  "panelReady": {
+    "message": "Ready to download."
+  },
+  "panelRunHint": {
+    "message": "Slack stays open; progress opens in another tab. The last export is saved on this device until the next collection or Clear."
+  },
+  "partialReady": {
+    "message": "Partial export ready."
+  },
+  "partialTextWarning": {
+    "message": "Some text could not be collected. Details will be included in the export."
+  },
+  "preparingCollection": {
+    "message": "Preparing collection…"
+  },
+  "previousChannel": {
+    "message": "previous channel"
+  },
+  "recoveredInterrupted": {
+    "message": "Recovered partial export. Collection was interrupted."
+  },
+  "recoveredOnlySaved": {
+    "message": "Collection was interrupted; only saved messages were recovered."
+  },
+  "recoveredReady": {
+    "message": "Recovered export. Ready to download."
+  },
+  "requestFailed": {
+    "message": "The request could not be completed."
+  },
+  "requestNoResponse": {
+    "message": "The extension did not return a response."
+  },
+  "requestUnconfirmed": {
+    "message": "The extension did not confirm the request."
+  },
+  "savedCollectionEmpty": {
+    "message": "The saved collection ended before messages were captured."
+  },
+  "savedExportCleared": {
+    "message": "Saved export cleared."
+  },
+  "savedExportLoadFailed": {
+    "message": "Could not load the saved export. $1"
+  },
+  "savedExportRefreshFailed": {
+    "message": "Could not update the saved export. $1"
+  },
+  "savedExportSource": {
+    "message": "Saved export: $1"
+  },
+  "savedExportUnavailable": {
+    "message": "The saved export is temporarily unavailable."
+  },
+  "savingExport": {
+    "message": "Saving export…"
+  },
+  "slackChannel": {
+    "message": "Slack channel"
+  },
+  "slowSlackHint": {
+    "message": "Increase if Slack loads slowly."
+  },
+  "snapshotReadFailed": {
+    "message": "The saved snapshot could not be read: $1"
+  },
+  "sourceTabOpenFailed": {
+    "message": "Could not open the Slack tab. $1"
+  },
+  "startFrom": {
+    "message": "Start from"
+  },
+  "stopFailed": {
+    "message": "Could not stop collection. $1"
+  },
+  "stopKeepPartial": {
+    "message": "Stop & keep partial"
+  },
+  "stoppedBeforeMessages": {
+    "message": "Stopped before any messages were collected."
+  },
+  "stoppedReady": {
+    "message": "Stopped. Captured messages are ready."
+  },
+  "stopping": {
+    "message": "Stopping…"
+  },
+  "stoppingKeepMessages": {
+    "message": "Stopping and keeping captured messages…"
+  },
+  "structureLabel": {
+    "message": "Structure"
+  },
+  "threadSummary": {
+    "message": "$1 / $2 threads · $3 replies"
+  },
+  "threadSummaryOneReply": {
+    "message": "$1 / $2 threads · $3 reply"
+  },
+  "threadsReady": {
+    "message": "$1 threads ready"
+  },
+  "unverifiedThreads": {
+    "message": "Threads with missing or unverified replies: $1. The export includes details."
+  },
+  "waitPerStep": {
+    "message": "Wait per step (ms)"
+  },
+  "wrongRunTab": {
+    "message": "This collection does not belong to this Slack tab."
+  }
+}

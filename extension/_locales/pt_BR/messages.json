@@ -1,0 +1,539 @@
+{
+  "actionTitle": {
+    "message": "Exportar conversas do Slack"
+  },
+  "activeSnapshotWarning": {
+    "message": "Esta cópia foi salva durante a coleta. Outras mensagens ou respostas ainda podem ficar disponíveis."
+  },
+  "appName": {
+    "message": "Slack Thread Exporter"
+  },
+  "appTitle": {
+    "message": "Exportação do Slack"
+  },
+  "autosaveFailed": {
+    "message": "O salvamento automático falhou. Mantenha esta aba do Slack aberta e baixe o resultado por aqui se o salvamento continuar indisponível. $1"
+  },
+  "autosaveFlushFailed": {
+    "message": "O salvamento automático falhou. Mantenha esta aba aberta. $1"
+  },
+  "autosavePrepareFailed": {
+    "message": "Não foi possível preparar o salvamento automático. Mantenha esta aba do Slack aberta e baixe o resultado por aqui. $1"
+  },
+  "background_action_title": {
+    "message": "Exportar threads do Slack"
+  },
+  "background_already_running": {
+    "message": "Outra exportação está em andamento. Abra o acompanhamento para pará-la ou aguarde o término."
+  },
+  "background_browser_restarted": {
+    "message": "O Firefox foi reiniciado. O último progresso salvo foi recuperado; a coleta não reiniciou automaticamente."
+  },
+  "background_channel_changed": {
+    "message": "O canal mudou. Abra a extensão novamente no canal desejado."
+  },
+  "background_collecting_title": {
+    "message": "Coleta do Slack em andamento — abrir acompanhamento"
+  },
+  "background_collector_lost": {
+    "message": "O coletor não está mais disponível. O último progresso salvo foi recuperado; a coleta foi interrompida."
+  },
+  "background_download_too_large": {
+    "message": "A exportação é grande demais. Colete menos threads por arquivo."
+  },
+  "background_extension_restarted": {
+    "message": "A extensão foi atualizada ou recarregada. O último progresso salvo foi recuperado."
+  },
+  "background_inactive_collector": {
+    "message": "Este coletor não está mais ativo."
+  },
+  "background_inject_failed": {
+    "message": "Não foi possível abrir a extensão na página."
+  },
+  "background_invalid_options": {
+    "message": "Escolha de 1 a 1.000 mensagens e um ponto de partida."
+  },
+  "background_no_progress": {
+    "message": "Ainda não há progresso para salvar."
+  },
+  "background_open_channel": {
+    "message": "Abra um canal em app.slack.com e clique novamente."
+  },
+  "background_open_exporter": {
+    "message": "Abra a extensão para usar esta ação."
+  },
+  "background_open_failed": {
+    "message": "Não foi possível abrir a extensão. Recarregue o Slack e clique na extensão novamente."
+  },
+  "background_open_manually": {
+    "message": "Abra o Slack para iniciar outra coleta."
+  },
+  "background_save_failed": {
+    "message": "Não foi possível salvar o progresso mais recente neste dispositivo. Mantenha a aba do Slack aberta e baixe pelo painel da extensão; a última cópia salva continua disponível."
+  },
+  "background_saved_title": {
+    "message": "Exportação do Slack salva neste dispositivo"
+  },
+  "background_snapshot_too_large": {
+    "message": "Esta exportação é grande demais para salvar. Pare a coleta e baixe pelo painel no Slack."
+  },
+  "background_stale_run": {
+    "message": "Esta coleta mudou. Reabra o acompanhamento para ver a exportação mais recente."
+  },
+  "background_start_failed": {
+    "message": "Não foi possível iniciar a coleta."
+  },
+  "background_start_in_slack": {
+    "message": "Inicie a coleta em um canal do Slack."
+  },
+  "background_stop_before_clear": {
+    "message": "Pare a coleta antes de apagar a exportação salva."
+  },
+  "background_tab_changed": {
+    "message": "A aba original não está mais neste canal do Slack."
+  },
+  "background_tab_closed": {
+    "message": "A aba do Slack foi fechada. O último progresso salvo foi recuperado; a coleta foi interrompida."
+  },
+  "background_tab_reloaded": {
+    "message": "A aba do Slack foi recarregada ou mudou de página. O último progresso salvo foi recuperado; a coleta foi interrompida."
+  },
+  "background_unavailable": {
+    "message": "Coletor indisponível"
+  },
+  "background_unknown_action": {
+    "message": "Ação desconhecida da extensão."
+  },
+  "background_unsupported_format": {
+    "message": "Formato de exportação não suportado."
+  },
+  "background_wrong_dataset": {
+    "message": "A exportação salva não corresponde a esta coleta."
+  },
+  "beginFailed": {
+    "message": "Não foi possível iniciar a coleta."
+  },
+  "beginFailedPrevious": {
+    "message": "Não foi possível iniciar. Sua exportação anterior continua disponível."
+  },
+  "checkChannelMessages": {
+    "message": "Verifique se as mensagens do canal estão visíveis e tente novamente."
+  },
+  "clearSavedExport": {
+    "message": "Apagar exportação salva"
+  },
+  "clearSavedFailed": {
+    "message": "Não foi possível apagar a exportação salva. $1"
+  },
+  "collect": {
+    "message": "Coletar"
+  },
+  "collectAgain": {
+    "message": "Coletar novamente"
+  },
+  "collectingMessages": {
+    "message": "Coletando mensagens e respostas…"
+  },
+  "collectingPageTitle": {
+    "message": "Coletando · Exportação do Slack"
+  },
+  "collectionStoppedEmpty": {
+    "message": "A coleta terminou antes de obter mensagens."
+  },
+  "collector_already_running": {
+    "message": "Uma exportação já está em andamento."
+  },
+  "collector_channel_area_hidden": {
+    "message": "A área de rolagem do canal não está disponível. Mantenha a visualização de mensagens do canal aberta e tente novamente."
+  },
+  "collector_channel_changed": {
+    "message": "O Slack mudou de canal ou workspace. A exportação foi interrompida para manter as conversas separadas."
+  },
+  "collector_collapsed_text": {
+    "message": "Pelo menos uma mensagem ainda tem texto recolhido. A parte visível foi salva."
+  },
+  "collector_complete": {
+    "message": "Coleta concluída. Sua exportação JSON está pronta."
+  },
+  "collector_finished_with_notes": {
+    "message": "Coleta encerrada com observações. O texto disponível está pronto para baixar."
+  },
+  "collector_history_limit": {
+    "message": "Foram solicitadas $1 mensagens principais e coletadas $2. O Slack não carregou mais mensagens anteriores. Pode ser o início do histórico disponível ou um limite de carregamento."
+  },
+  "collector_invalid_count": {
+    "message": "Escolha um número inteiro de 1 a 1.000."
+  },
+  "collector_latest_not_settled": {
+    "message": "O Slack não terminou de carregar as mensagens mais recentes. Vá até as mensagens desejadas e use Posição atual."
+  },
+  "collector_list_missing": {
+    "message": "A lista de mensagens do canal não está disponível. Abra a visualização de mensagens do canal, feche os resultados de busca e tente novamente."
+  },
+  "collector_loading_older": {
+    "message": "Carregando mensagens anteriores ($1/$2)…"
+  },
+  "collector_no_messages": {
+    "message": "Nenhuma mensagem foi carregada. Aguarde o Slack carregar o canal e tente novamente."
+  },
+  "collector_open_channel": {
+    "message": "Abra um canal em app.slack.com antes de começar."
+  },
+  "collector_opening_message": {
+    "message": "Abrindo a mensagem $1 de $2…"
+  },
+  "collector_parent_moved": {
+    "message": "A mensagem principal saiu da lista carregada antes de a thread abrir."
+  },
+  "collector_parser_missing": {
+    "message": "O leitor da página do Slack não foi carregado."
+  },
+  "collector_reading_replies": {
+    "message": "Lendo respostas da mensagem $1 de $2 ($3)…"
+  },
+  "collector_replies_missing": {
+    "message": "O Slack indicou $1 respostas, mas $2 foram coletadas antes de o carregamento parar ou atingir o tempo limite."
+  },
+  "collector_reply_button_missing": {
+    "message": "O botão de respostas não estava disponível. Não foi possível verificar as respostas da thread."
+  },
+  "collector_scrollbar_lost": {
+    "message": "A área de rolagem do canal desapareceu."
+  },
+  "collector_scrollbar_missing": {
+    "message": "Não foi possível encontrar a rolagem das mensagens. Tente Posição atual ou recarregue o Slack."
+  },
+  "collector_scrollbar_unavailable": {
+    "message": "A área de rolagem do canal não está disponível; as mensagens coletadas foram preservadas."
+  },
+  "collector_seeking_latest": {
+    "message": "Buscando as mensagens mais recentes…"
+  },
+  "collector_stopped": {
+    "message": "Você parou a coleta; as mensagens coletadas foram preservadas."
+  },
+  "collector_thread_area_hidden": {
+    "message": "A área de rolagem da thread não está disponível. Mantenha a visualização de mensagens do canal aberta e tente novamente."
+  },
+  "collector_thread_changed": {
+    "message": "A thread aberta mudou durante a coleta. A coleta desta thread foi interrompida."
+  },
+  "collector_thread_closed": {
+    "message": "O painel da thread fechou antes de todas as respostas serem coletadas."
+  },
+  "collector_thread_disappeared": {
+    "message": "O painel da thread desapareceu."
+  },
+  "collector_thread_incomplete": {
+    "message": "Uma thread não pôde ser coletada por completo; o texto disponível foi preservado."
+  },
+  "collector_thread_timeout": {
+    "message": "A thread não exibiu a mensagem principal correspondente a tempo. Nenhuma resposta de outra thread foi usada. Tente aumentar o tempo de espera."
+  },
+  "collector_unknown_reply_count": {
+    "message": "O Slack não informou uma contagem confiável de respostas. As respostas carregadas foram salvas, mas não foi possível confirmar se a thread está completa."
+  },
+  "collector_unverified_reply": {
+    "message": "Uma resposta foi ignorada porque a mensagem principal estava fora da área carregada e não foi possível confirmar a qual thread ela pertencia."
+  },
+  "collector_wrong_channel": {
+    "message": "Uma mensagem de outro canal apareceu na thread."
+  },
+  "collector_wrong_thread": {
+    "message": "O Slack exibiu uma resposta de outra thread."
+  },
+  "couldNotCollect": {
+    "message": "Não foi possível coletar mensagens."
+  },
+  "countHint": {
+    "message": "1–1.000 mensagens principais. Respostas incluídas."
+  },
+  "currentThenOlder": {
+    "message": "Posição atual, depois anteriores"
+  },
+  "downloadCouldNotStart": {
+    "message": "Não foi possível iniciar o download."
+  },
+  "downloadExport": {
+    "message": "Baixar exportação"
+  },
+  "downloadFailed": {
+    "message": "O download falhou. $1"
+  },
+  "downloadFailedAvailable": {
+    "message": "O download não pôde iniciar. Sua exportação continua disponível."
+  },
+  "downloadPartialExport": {
+    "message": "Baixar exportação parcial"
+  },
+  "downloadRequested": {
+    "message": "Download da exportação solicitado."
+  },
+  "exportCount": {
+    "message": "Exportação: $1 / $2"
+  },
+  "exportProgress": {
+    "message": "Andamento da exportação"
+  },
+  "exportSaveFailed": {
+    "message": "Não foi possível salvar esta exportação no dispositivo. Baixe-a por aqui antes de fechar esta aba do Slack. $1"
+  },
+  "export_channel_changed": {
+    "message": "O canal ou workspace mudou, e a coleta foi interrompida para manter as conversas separadas."
+  },
+  "export_collection_error": {
+    "message": "Ocorreu um erro na coleta. Consulte os avisos da exportação."
+  },
+  "export_in_progress": {
+    "message": "A coleta ainda não terminou."
+  },
+  "export_no_more_loaded_messages": {
+    "message": "O Slack não carregou mais mensagens antes de atingir a quantidade solicitada."
+  },
+  "export_no_threads": {
+    "message": "Não há threads coletadas disponíveis para exportar."
+  },
+  "export_requested_count_collected": {
+    "message": "A quantidade solicitada de mensagens principais foi coletada."
+  },
+  "export_some_threads_incomplete": {
+    "message": "Algumas threads têm respostas ausentes ou não verificadas. Veja as observações dessas threads."
+  },
+  "export_user_stopped": {
+    "message": "Você parou a coleta; as mensagens coletadas foram preservadas."
+  },
+  "findingLatest": {
+    "message": "Buscando as mensagens mais recentes…"
+  },
+  "interruptedBeforeSaved": {
+    "message": "A coleta foi interrompida antes de salvar mensagens."
+  },
+  "interruptedBrowserRestarted": {
+    "message": "O Firefox reiniciou antes de a coleta terminar. A última cópia salva está disponível abaixo."
+  },
+  "interruptedCollectorUnavailable": {
+    "message": "O coletor não está mais disponível na aba do Slack. As últimas mensagens coletadas foram preservadas."
+  },
+  "interruptedSnapshotReady": {
+    "message": "Coleta interrompida. A última cópia está pronta para baixar."
+  },
+  "interruptedSnapshotWarning": {
+    "message": "A coleta foi interrompida. Este arquivo contém a última cópia coletada; a coleta não foi retomada."
+  },
+  "interruptedTabClosed": {
+    "message": "A aba do Slack foi fechada. Você pode baixar as últimas mensagens coletadas abaixo."
+  },
+  "interruptedTabReloaded": {
+    "message": "A aba do Slack foi recarregada. Você pode baixar as últimas mensagens coletadas abaixo."
+  },
+  "invalidOptions": {
+    "message": "Escolha de 1 a 1.000 mensagens e uma espera de 300 a 5.000 ms."
+  },
+  "jsonHint": {
+    "message": "Arquivo JSON para analisar com um LLM."
+  },
+  "keepSourceOpen": {
+    "message": "Mantenha o Firefox e a aba do Slack abertos. Você pode usar outras abas."
+  },
+  "lastUpdate": {
+    "message": "Última atualização: $1"
+  },
+  "latestThenOlder": {
+    "message": "Mais recentes, depois anteriores"
+  },
+  "loadingOptions": {
+    "message": "Opções de carregamento"
+  },
+  "loadingSavedExport": {
+    "message": "Carregando exportação salva…"
+  },
+  "mainMessagesCaptured": {
+    "message": "Mensagens principais coletadas"
+  },
+  "manifestDescription": {
+    "message": "Exporte mensagens e respostas do Slack para um arquivo JSON local."
+  },
+  "messagesCollected": {
+    "message": "Mensagens coletadas"
+  },
+  "messagesLabel": {
+    "message": "Mensagens"
+  },
+  "minimize": {
+    "message": "Minimizar"
+  },
+  "minimizeExport": {
+    "message": "Minimizar exportação do Slack"
+  },
+  "missingCollectionId": {
+    "message": "A extensão não atribuiu um identificador à coleta."
+  },
+  "modeQuestions": {
+    "message": "Perguntas + respostas"
+  },
+  "modeReviews": {
+    "message": "Tarefas + pareceres"
+  },
+  "modeThreads": {
+    "message": "Mensagens + respostas"
+  },
+  "monitorEmptyHint": {
+    "message": "Abra um canal do Slack e clique em Coletar na extensão. Sua última exportação aparecerá aqui."
+  },
+  "monitorOpenFailed": {
+    "message": "Não foi possível abrir a aba de andamento. A coleta pode continuar por aqui. $1"
+  },
+  "monitorPersistenceHint": {
+    "message": "A última exportação fica salva neste navegador até a próxima coleta ou até você apagá-la."
+  },
+  "monitorReady": {
+    "message": "Pronto para baixar."
+  },
+  "monitorStopping": {
+    "message": "Parando. As mensagens coletadas serão preservadas."
+  },
+  "needsAttention": {
+    "message": "Exportação do Slack — requer atenção"
+  },
+  "newExportToCollectMore": {
+    "message": "Para coletar mais, inicie uma nova exportação no Slack."
+  },
+  "noMessagesCaptured": {
+    "message": "Nenhuma mensagem foi coletada."
+  },
+  "noMessagesCollected": {
+    "message": "Nenhuma mensagem coletada."
+  },
+  "noSavedExport": {
+    "message": "Nenhuma exportação salva."
+  },
+  "openChannelToCollect": {
+    "message": "Abra um canal do Slack para coletar mensagens."
+  },
+  "openFromExtension": {
+    "message": "Abra esta página pela extensão Slack Thread Exporter."
+  },
+  "openProgress": {
+    "message": "Ver andamento"
+  },
+  "openSlackChannel": {
+    "message": "Abra um canal do Slack."
+  },
+  "openSlackTab": {
+    "message": "Abrir aba do Slack"
+  },
+  "otherRunActive": {
+    "message": "Há uma coleta em andamento em outra aba do Slack. Clique em Ver andamento para acompanhar."
+  },
+  "panelReady": {
+    "message": "Pronto para baixar."
+  },
+  "panelRunHint": {
+    "message": "O Slack permanece aberto; o andamento abre em outra aba. A última exportação fica salva neste dispositivo até a próxima coleta ou até você apagá-la."
+  },
+  "partialReady": {
+    "message": "Exportação parcial pronta."
+  },
+  "partialTextWarning": {
+    "message": "Parte do texto não pôde ser coletada. Os detalhes estarão na exportação."
+  },
+  "preparingCollection": {
+    "message": "Preparando a coleta…"
+  },
+  "previousChannel": {
+    "message": "canal anterior"
+  },
+  "recoveredInterrupted": {
+    "message": "Exportação parcial recuperada. A coleta foi interrompida."
+  },
+  "recoveredOnlySaved": {
+    "message": "A coleta foi interrompida; somente as mensagens salvas foram recuperadas."
+  },
+  "recoveredReady": {
+    "message": "Exportação recuperada. Pronto para baixar."
+  },
+  "requestFailed": {
+    "message": "Não foi possível concluir a solicitação."
+  },
+  "requestNoResponse": {
+    "message": "A extensão não retornou uma resposta."
+  },
+  "requestUnconfirmed": {
+    "message": "A extensão não confirmou a solicitação."
+  },
+  "savedCollectionEmpty": {
+    "message": "A coleta salva terminou antes de obter mensagens."
+  },
+  "savedExportCleared": {
+    "message": "Exportação salva apagada."
+  },
+  "savedExportLoadFailed": {
+    "message": "Não foi possível carregar a exportação salva. $1"
+  },
+  "savedExportRefreshFailed": {
+    "message": "Não foi possível atualizar a exportação salva. $1"
+  },
+  "savedExportSource": {
+    "message": "Exportação salva: $1"
+  },
+  "savedExportUnavailable": {
+    "message": "A exportação salva está temporariamente indisponível."
+  },
+  "savingExport": {
+    "message": "Salvando exportação…"
+  },
+  "slackChannel": {
+    "message": "Canal do Slack"
+  },
+  "slowSlackHint": {
+    "message": "Aumente se o Slack carregar devagar."
+  },
+  "snapshotReadFailed": {
+    "message": "Não foi possível ler a cópia salva: $1"
+  },
+  "sourceTabOpenFailed": {
+    "message": "Não foi possível abrir a aba do Slack. $1"
+  },
+  "startFrom": {
+    "message": "Começar em"
+  },
+  "stopFailed": {
+    "message": "Não foi possível parar a coleta. $1"
+  },
+  "stopKeepPartial": {
+    "message": "Parar e manter parcial"
+  },
+  "stoppedBeforeMessages": {
+    "message": "A coleta foi parada antes de obter mensagens."
+  },
+  "stoppedReady": {
+    "message": "Coleta parada. As mensagens coletadas estão prontas."
+  },
+  "stopping": {
+    "message": "Parando…"
+  },
+  "stoppingKeepMessages": {
+    "message": "Parando e preservando as mensagens coletadas…"
+  },
+  "structureLabel": {
+    "message": "Estrutura"
+  },
+  "threadSummary": {
+    "message": "$1 / $2 conversas · $3 respostas"
+  },
+  "threadSummaryOneReply": {
+    "message": "$1 / $2 conversas · $3 resposta"
+  },
+  "threadsReady": {
+    "message": "$1 conversas prontas"
+  },
+  "unverifiedThreads": {
+    "message": "Conversas com respostas ausentes ou não verificadas: $1. A exportação inclui os detalhes."
+  },
+  "waitPerStep": {
+    "message": "Espera por etapa (ms)"
+  },
+  "wrongRunTab": {
+    "message": "Esta coleta não pertence a esta aba do Slack."
+  }
+}

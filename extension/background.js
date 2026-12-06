@@ -1,5 +1,6 @@
 /* Firefox event page. Collection stays in Slack; the last snapshot stays local. */
 "use strict";
+const t = (key, fallback, values = []) => globalThis.SlackExportI18n?.t(key, fallback, values) ?? fallback.replace(/\$(\d+)/g, (_, n) => String(values[Number(n) - 1] ?? ""));
 
 const pendingDownloads = new Map();
 const slackChannelURL = /^https:\/\/app\.slack\.com\/client\/([A-Z0-9]+)\/([A-Z0-9]+)(?:[/?#]|$)/i;
@@ -26,7 +27,7 @@ function isMonitorSender(sender) {
 }
 
 function requireTrusted(sender) {
-  if (!isSlackSender(sender) && !isMonitorSender(sender)) throw new Error("Open the exporter to use this action.");
+  if (!isSlackSender(sender) && !isMonitorSender(sender)) throw new Error(t("background_open_exporter", "Open the exporter to use this action."));
 }
 
 async function readJob() { return (await browser.storage.local.get(jobKey))[jobKey] || null; }
@@ -36,7 +37,7 @@ async function badge(job) {
   const text = isActive(job) ? String(count || "…") : count ? "✓" : "";
   try {
     await browser.action.setBadgeText({ text });
-    await browser.action.setTitle({ title: isActive(job) ? "Slack export is collecting — open progress" : count ? "Slack export saved on this device" : "Export Slack threads" });
+    await browser.action.setTitle({ title: isActive(job) ? t("background_collecting_title", "Slack export is collecting — open progress") : count ? t("background_saved_title", "Slack export saved on this device") : t("background_action_title", "Export Slack threads") });
   } catch (_) { /* A badge failure must not lose the saved export. */ }
 }
 
@@ -46,7 +47,7 @@ async function writeJob(job) {
     await browser.storage.local.set({ [jobKey]: job });
     saveError = null;
   } catch (_) {
-    saveError = "The latest progress could not be saved on this device. Keep the Slack tab open and download from its panel; the last saved snapshot is still available.";
+    saveError = t("background_save_failed", "The latest progress could not be saved on this device. Keep the Slack tab open and download from its panel; the last saved snapshot is still available.");
     throw new Error(saveError);
   }
   await badge(job);
@@ -54,11 +55,11 @@ async function writeJob(job) {
 }
 
 const interruptionNotes = {
-  source_tab_closed: "The Slack tab was closed. Only the last saved progress was recovered; collection did not continue.",
-  source_tab_reloaded: "The Slack tab reloaded or navigated away. Only the last saved progress was recovered; collection did not continue.",
-  collector_unavailable: "The collector is no longer available. Only the last saved progress was recovered; collection did not continue.",
-  browser_restarted: "Firefox restarted. Only the last saved progress was recovered; collection did not restart automatically.",
-  extension_restarted: "The extension was updated or reloaded. Only the last saved progress was recovered."
+  source_tab_closed: t("background_tab_closed", "The Slack tab was closed. Only the last saved progress was recovered; collection did not continue."),
+  source_tab_reloaded: t("background_tab_reloaded", "The Slack tab reloaded or navigated away. Only the last saved progress was recovered; collection did not continue."),
+  collector_unavailable: t("background_collector_lost", "The collector is no longer available. Only the last saved progress was recovered; collection did not continue."),
+  browser_restarted: t("background_browser_restarted", "Firefox restarted. Only the last saved progress was recovered; collection did not restart automatically."),
+  extension_restarted: t("background_extension_restarted", "The extension was updated or reloaded. Only the last saved progress was recovered.")
 };
 
 async function interrupt(job, reason) {
@@ -109,25 +110,25 @@ function openMonitor() {
 
 function sourceFor(sender, source) {
   const match = String(sender.url || "").match(slackChannelURL);
-  if (!match || source?.workspace_id !== match[1] || source?.channel_id !== match[2]) throw new Error("The channel changed. Open the exporter in the desired channel again.");
+  if (!match || source?.workspace_id !== match[1] || source?.channel_id !== match[2]) throw new Error(t("background_channel_changed", "The channel changed. Open the exporter in the desired channel again."));
   return { workspace_id: match[1], channel_id: match[2], channel_name: String(source.channel_name || "").slice(0, 200), url: "https://app.slack.com/client/" + match[1] + "/" + match[2] };
 }
 
 function checkedOptions(options) {
-  if (!Number.isInteger(options?.count) || options.count < 1 || options.count > 1000 || !["latest", "current"].includes(options.position)) throw new Error("Choose 1–1,000 messages and a starting point.");
+  if (!Number.isInteger(options?.count) || options.count < 1 || options.count > 1000 || !["latest", "current"].includes(options.position)) throw new Error(t("background_invalid_options", "Choose 1–1,000 messages and a starting point."));
   return { count: options.count, position: options.position, mode: ["auto", "threads", "questions", "reviews"].includes(options.mode) ? options.mode : "auto", delayMs: Math.min(5000, Math.max(300, Number(options.delayMs) || 900)) };
 }
 
 function checkedDataset(dataset, job) {
-  if (!dataset || dataset.source?.workspace_id !== job.source.workspace_id || dataset.source?.channel_id !== job.source.channel_id || !Array.isArray(dataset.threads) || dataset.threads.length > job.options.count || !Array.isArray(dataset.warnings)) throw new Error("The saved export does not match this collection.");
-  if (JSON.stringify(dataset).length > 150000000) throw new Error("This export is too large to save. Stop and download from the Slack panel.");
+  if (!dataset || dataset.source?.workspace_id !== job.source.workspace_id || dataset.source?.channel_id !== job.source.channel_id || !Array.isArray(dataset.threads) || dataset.threads.length > job.options.count || !Array.isArray(dataset.warnings)) throw new Error(t("background_wrong_dataset", "The saved export does not match this collection."));
+  if (JSON.stringify(dataset).length > 150000000) throw new Error(t("background_snapshot_too_large", "This export is too large to save. Stop and download from the Slack panel."));
   return dataset;
 }
 
 async function requireCurrent(message, sender, contentOnly = false) {
   const job = await readJob();
-  if (!job || message.runId !== job.id) throw new Error("This collection has changed. Reopen progress to see the latest export.");
-  if (contentOnly && (!isSlackSender(sender) || sender.tab.id !== job.tabId || !isActive(job))) throw new Error("This collector is no longer active.");
+  if (!job || message.runId !== job.id) throw new Error(t("background_stale_run", "This collection has changed. Reopen progress to see the latest export."));
+  if (contentOnly && (!isSlackSender(sender) || sender.tab.id !== job.tabId || !isActive(job))) throw new Error(t("background_inactive_collector", "This collector is no longer active."));
   return job;
 }
 
@@ -140,8 +141,8 @@ async function handleJobMessage(message, sender) {
       return { ok: true, job: job && saveError ? { ...job, error: saveError } : job };
     }
     if (message.type === "SE_RUN_BEGIN") {
-      if (!isSlackSender(sender)) throw new Error("Start collection from a Slack channel.");
-      if (isActive(await reconcile(await readJob()))) throw new Error("Another export is running. Open progress to stop or finish it first.");
+      if (!isSlackSender(sender)) throw new Error(t("background_start_in_slack", "Start collection from a Slack channel."));
+      if (isActive(await reconcile(await readJob()))) throw new Error(t("background_already_running", "Another export is running. Open progress to stop or finish it first."));
       const source = sourceFor(sender, message.source);
       const options = checkedOptions(message.options);
       const job = await writeJob({ id: crypto.randomUUID(), tabId: sender.tab.id, source, options, state: "running", dataset: null, progress: null, startedAt: new Date().toISOString() });
@@ -151,9 +152,9 @@ async function handleJobMessage(message, sender) {
       const job = await requireCurrent(message, sender, true);
       const final = message.type === "SE_RUN_END";
       let dataset = message.dataset ? checkedDataset(message.dataset, job) : job.dataset;
-      if (!final && !dataset) throw new Error("No progress to save yet.");
+      if (!final && !dataset) throw new Error(t("background_no_progress", "No progress to save yet."));
       if (!final) dataset = { ...dataset, status: "partial", stop_reason: "in_progress" };
-      const error = final && !message.dataset ? String(message.error || message.progress?.detail || "Collection could not start.") : null;
+      const error = final && !message.dataset ? String(message.error || message.progress?.detail || t("background_start_failed", "Collection could not start.")) : null;
       if (error && dataset) dataset = { ...dataset, status: "partial", stop_reason: "collection_error", warnings: [...new Set([...(dataset.warnings || []), error])] };
       await writeJob({ ...job, state: final ? "finished" : job.state, dataset, progress: message.progress || job.progress, error });
       return { ok: true };
@@ -163,7 +164,7 @@ async function handleJobMessage(message, sender) {
       if (!isActive(job)) return { ok: true };
       try {
         const answer = await browser.tabs.sendMessage(job.tabId, { type: "SE_STOP_RUN", runId: job.id });
-        if (!answer?.ok) throw new Error("Collector unavailable");
+        if (!answer?.ok) throw new Error(t("background_unavailable", "Collector unavailable"));
       } catch (_) {
         await interrupt(job, "collector_unavailable");
         return { ok: true };
@@ -173,7 +174,7 @@ async function handleJobMessage(message, sender) {
     }
     if (message.type === "SE_CLEAR_JOB") {
       const job = await reconcile(await requireCurrent(message, sender));
-      if (isActive(job)) throw new Error("Stop collection before clearing its saved export.");
+      if (isActive(job)) throw new Error(t("background_stop_before_clear", "Stop collection before clearing its saved export."));
       await browser.storage.local.remove(jobKey);
       saveError = null;
       await badge(null);
@@ -184,16 +185,16 @@ async function handleJobMessage(message, sender) {
       try {
         const tab = await browser.tabs.get(job.tabId);
         const context = String(tab.url || "").match(slackChannelURL);
-        if (!context || context[1] !== job.source.workspace_id || context[2] !== job.source.channel_id) throw new Error("The original tab no longer shows this Slack channel.");
+        if (!context || context[1] !== job.source.workspace_id || context[2] !== job.source.channel_id) throw new Error(t("background_tab_changed", "The original tab no longer shows this Slack channel."));
         await browser.tabs.update(tab.id, { active: true });
         await browser.windows.update(tab.windowId, { focused: true });
       } catch (_) {
-        if (!slackChannelURL.test(job.source.url)) throw new Error("Open Slack manually to start another collection.");
+        if (!slackChannelURL.test(job.source.url)) throw new Error(t("background_open_manually", "Open Slack manually to start another collection."));
         await browser.tabs.create({ url: job.source.url, active: true });
       }
       return { ok: true };
     }
-    throw new Error("Unknown exporter action.");
+    throw new Error(t("background_unknown_action", "Unknown exporter action."));
   });
 }
 
@@ -207,20 +208,20 @@ browser.action.onClicked.addListener(async (tab) => {
     }
     if (!slackChannelURL.test(tab.url || "")) {
       await browser.action.setBadgeText({ tabId: tab.id, text: "!" });
-      await browser.action.setTitle({ tabId: tab.id, title: "Open a Slack channel at app.slack.com, then click again." });
+      await browser.action.setTitle({ tabId: tab.id, title: t("background_open_channel", "Open a Slack channel at app.slack.com, then click again.") });
       return;
     }
     await browser.action.setBadgeText({ tabId: tab.id, text: "" });
-    await browser.action.setTitle({ tabId: tab.id, title: "Export Slack threads" });
+    await browser.action.setTitle({ tabId: tab.id, title: t("background_action_title", "Export Slack threads") });
     try {
       const answer = await browser.tabs.sendMessage(tab.id, { type: "SE_SHOW" });
       if (answer?.ok) return;
     } catch (_) { /* This tab has not had the extension injected yet. */ }
-    const results = await browser.scripting.executeScript({ target: { tabId: tab.id }, files: ["dom.js", "export.js", "collector.js", "panel.js"] });
-    if (results.some((entry) => entry.error)) throw new Error("Could not inject the exporter.");
+    const results = await browser.scripting.executeScript({ target: { tabId: tab.id }, files: ["i18n.js", "dom.js", "export.js", "collector.js", "panel.js"] });
+    if (results.some((entry) => entry.error)) throw new Error(t("background_inject_failed", "Could not inject the exporter."));
   } catch (_) {
     await browser.action.setBadgeText({ tabId: tab.id, text: "!" });
-    await browser.action.setTitle({ tabId: tab.id, title: "Could not open exporter. Reload Slack and click the extension again." });
+    await browser.action.setTitle({ tabId: tab.id, title: t("background_open_failed", "Could not open exporter. Reload Slack and click the extension again.") });
   }
 });
 
@@ -250,10 +251,10 @@ browser.downloads.onChanged.addListener((delta) => {
 
 async function download(message, sender) {
   requireTrusted(sender);
-  if (typeof message.text !== "string" || message.text.length > 150000000) throw new Error("The export is too large. Collect fewer threads per file.");
-  const mime = { "application/json": "application/json;charset=utf-8", "text/markdown": "text/markdown;charset=utf-8", "text/plain": "text/plain;charset=utf-8" }[String(message.mime || "").split(";")[0]];
-  if (!mime) throw new Error("Unsupported export format.");
-  const filename = String(message.filename || "slack-export.txt").replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^\.+/, "").slice(0, 180) || "slack-export.txt";
+  if (typeof message.text !== "string" || message.text.length > 150000000) throw new Error(t("background_download_too_large", "The export is too large. Collect fewer threads per file."));
+  const mime = { "application/json": "application/json;charset=utf-8" }[String(message.mime || "").split(";")[0]];
+  if (!mime) throw new Error(t("background_unsupported_format", "Unsupported export format."));
+  const filename = String(message.filename || "slack-export.json").replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^\.+/, "").slice(0, 180) || "slack-export.json";
   const url = URL.createObjectURL(new Blob([message.text], { type: mime }));
   try {
     const id = await browser.downloads.download({ url, filename, saveAs: true, conflictAction: "uniquify" });
