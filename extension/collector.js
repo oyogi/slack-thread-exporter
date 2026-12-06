@@ -1,0 +1,382 @@
+/* Collects the rendered Slack UI. No Slack API calls, tokens, or hidden state. */
+(() => {
+  "use strict";
+  if (globalThis.SlackExportCollector) return;
+
+  const D = globalThis.SlackExportDOM;
+  if (!D) throw new Error("Slack DOM parser is missing.");
+  const key = (ts) => {
+    const [seconds = "", fraction = ""] = String(ts || "").split(".");
+    return seconds.padStart(16, "0") + fraction.padEnd(6, "0");
+  };
+  const compare = (a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0;
+  const validCount = (n) => Number.isSafeInteger(n) && n >= 0;
+  const unique = (items) => [...new Set(items)];
+  const reasonError = (name, message) => Object.assign(new Error(message), { name });
+
+  class SlackExportCollector {
+    constructor({ onProgress = () => {} } = {}) {
+      this.onProgress = onProgress;
+      this.running = false;
+      this.result = null;
+      this.activeRecord = null;
+    }
+
+    stop() {
+      if (!this.running) return;
+      this.stopped = true;
+      this.abortController.abort();
+    }
+
+    getSnapshot() {
+      return this.result ? JSON.parse(JSON.stringify(this.result)) : null;
+    }
+
+    check() {
+      if (this.stopped) throw reasonError("ExportStopped", "Stopped by you; collected messages were kept.");
+      const current = D.channelContext(document, location);
+      if (this.result && (current.channel_id !== this.result.source.channel_id || current.workspace_id !== this.result.source.workspace_id)) {
+        throw reasonError("ChannelChanged", "Slack changed channels or workspaces. The export stopped to keep conversations separate.");
+      }
+    }
+
+    async pause(ms = this.options.delayMs) {
+      this.check();
+      const signal = this.abortController.signal;
+      await new Promise((resolve) => {
+        const done = () => { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); };
+        const timer = setTimeout(done, ms);
+        signal.addEventListener("abort", done, { once: true });
+      });
+      this.check();
+    }
+
+    report(phase, detail, extra = {}) {
+      const state = {
+        phase, detail,
+        collected: this.result ? this.result.threads.length : 0,
+        requested: this.options ? this.options.count : 0,
+        replies: this.result ? this.result.threads.reduce((sum, item) => sum + item.replies.length, 0) : 0,
+        ...extra
+      };
+      try { this.onProgress(state); } catch (_) { /* UI callbacks cannot corrupt collection. */ }
+    }
+
+    channelList() {
+      this.check();
+      const list = D.findChannelList(document);
+      if (!list) throw new Error("The channel message list is not visible. Open the channel's Messages view, close search results, and try again.");
+      return list;
+    }
+
+    channelMessages() {
+      const result = [];
+      let previousAuthor = null;
+      for (const row of D.messageRows(this.channelList())) {
+        const message = D.parseMessage(row, { ...this.result.source, previousAuthor });
+        if (!message) continue;
+        previousAuthor = message;
+        if (message.channel_id && message.channel_id !== this.result.source.channel_id) continue;
+        if (message.thread_ts && message.thread_ts !== message.ts) continue;
+        result.push({ row, message });
+      }
+      return result.sort((a, b) => compare(a.message.ts, b.message.ts));
+    }
+
+    async expandText(scope) {
+      if (!scope || !D.getExpandButtons) return;
+      // Only parser-recognized text expanders; never task action buttons or links.
+      for (let round = 0; round < 3; round++) {
+        const buttons = D.getExpandButtons(scope).filter((button) => button.isConnected && !button.disabled);
+        if (!buttons.length) return;
+        for (const button of buttons) { this.check(); button.click(); }
+        await this.pause();
+      }
+    }
+
+    async closeThread() {
+      const panel = D.findThreadPanel(document);
+      const close = panel && panel.querySelector('[data-qa="close_flexpane"], [data-qa="close_thread"], [data-qa="thread_close"]');
+      if (close) { close.click(); await this.pause(Math.min(350, this.options.delayMs)); }
+    }
+
+    async seekLatest() {
+      this.report("positioning", "Moving to the latest messages…");
+      const pane = this.channelList().closest('[data-qa="message_pane"], .p-message_pane') || this.channelList();
+      const jump = pane.querySelector('[data-qa="jump_to_bottom"], [data-qa="jump_to_latest"], [data-qa="new_messages_bar"], .p-message_pane__jump_to_bottom');
+      if (jump && jump.matches('button, [role="button"]')) { jump.click(); await this.pause(); }
+      let lastSignature = "";
+      let stable = 0;
+      for (let step = 0; step < 90; step++) {
+        this.check();
+        const list = this.channelList();
+        const scroll = D.findScrollContainer(list);
+        if (!scroll) throw new Error("Cannot find Slack's message scrollbar. Try Current position or reload Slack.");
+        scroll.scrollTop = scroll.scrollHeight;
+        await this.pause();
+        const rows = this.channelMessages();
+        const currentScroll = D.findScrollContainer(this.channelList());
+        if (!currentScroll) throw new Error("The channel scrollbar disappeared.");
+        const atBottom = currentScroll.scrollHeight - currentScroll.clientHeight - currentScroll.scrollTop <= 4;
+        const signature = rows.map((item) => item.message.ts).join(",") + ":" + currentScroll.scrollHeight;
+        stable = atBottom && signature === lastSignature ? stable + 1 : 0;
+        lastSignature = signature;
+        if (stable >= 3 && rows.length) return;
+      }
+      throw new Error("Slack did not settle at the latest messages. Jump to the desired messages in Slack and use Current position.");
+    }
+
+    currentAnchor() {
+      const rows = this.channelMessages();
+      const scroll = D.findScrollContainer(this.channelList());
+      const viewport = scroll && scroll.getBoundingClientRect();
+      const visible = rows.filter(({ row }) => {
+        const rect = row.getBoundingClientRect();
+        return !viewport || !viewport.height || (rect.bottom > viewport.top && rect.top < viewport.bottom);
+      });
+      const selected = this.options.position === "current" && visible.length ? visible : rows;
+      return selected.length ? selected[selected.length - 1].message.ts : null;
+    }
+
+    async waitForThread(parent) {
+      const deadline = Date.now() + Math.max(12000, this.options.delayMs * 10);
+      let verified = false;
+      while (Date.now() < deadline) {
+        this.check();
+        const panel = D.findThreadPanel(document);
+        if (panel) {
+          const root = D.getThreadParent(panel);
+          if (root && root.ts === parent.ts && (!root.channel_id || root.channel_id === this.result.source.channel_id)) {
+            if (verified) return panel;
+            verified = true;
+          } else {
+            verified = false;
+            // Thread roots can be virtualized offscreen. Make the root visible before reading replies.
+            const scroll = D.findScrollContainer(panel);
+            if (scroll) scroll.scrollTop = 0;
+          }
+        }
+        await this.pause(Math.min(this.options.delayMs, 350));
+      }
+      throw new Error("The thread did not show the matching parent message in time. No replies from another thread were used. Try a larger loading delay.");
+    }
+
+    captureThread(panel, record, messages) {
+      const root = D.getThreadParent(panel);
+      if (root && (root.ts !== record.parent.ts || (root.channel_id && root.channel_id !== this.result.source.channel_id))) {
+        throw new Error("The open thread changed while collecting. Collection of this thread stopped.");
+      }
+      if (D.threadReplyCount) {
+        const n = D.threadReplyCount(panel);
+        if (validCount(n)) record.expected_replies = validCount(record.expected_replies) ? Math.max(n, record.expected_replies) : n;
+      }
+      let previousAuthor = null;
+      for (const row of D.messageRows(panel)) {
+        const message = D.parseMessage(row, { ...this.result.source, previousAuthor });
+        if (!message) continue;
+        previousAuthor = message;
+        if (message.channel_id && message.channel_id !== this.result.source.channel_id) {
+          throw new Error("A message from a different channel appeared in the thread.");
+        }
+        if (message.thread_ts && message.thread_ts !== record.parent.ts) {
+          throw new Error("Slack displayed a reply belonging to a different thread.");
+        }
+        if (message.ts === record.parent.ts) {
+          if (message.text.length >= record.parent.text.length || record.parent.truncated) record.parent = { ...record.parent, ...message, reply_count: record.parent.reply_count };
+          continue;
+        }
+        if (!root && message.thread_ts !== record.parent.ts) {
+          // When virtualization removes the root, a reply's own permalink must
+          // still prove membership. An unrelated open panel is never evidence.
+          record.warnings.push("A reply without verifiable thread membership was skipped while the parent was offscreen.");
+          continue;
+        }
+        const prior = messages.get(message.ts);
+        if (!prior || message.text.length >= prior.text.length || prior.truncated) {
+          messages.set(message.ts, {
+            ...message,
+            author: message.author || (prior && prior.author) || null,
+            author_id: message.author_id || (prior && prior.author_id) || null
+          });
+        }
+      }
+      record.replies = [...messages.values()].sort((a, b) => compare(a.ts, b.ts));
+    }
+
+    async readThread(record, row) {
+      const replyButton = D.getReplyButton(row);
+      if (!replyButton) {
+        if (record.expected_replies === 0) record.completeness = "complete";
+        else {
+          record.completeness = validCount(record.expected_replies) ? "partial" : "unknown";
+          record.warnings.push("No reply button was available. No thread replies could be verified.");
+        }
+        return;
+      }
+      const existing = D.findThreadPanel(document);
+      const existingRoot = existing && D.getThreadParent(existing);
+      if (!existingRoot || existingRoot.ts !== record.parent.ts) {
+        await this.closeThread();
+        const current = this.channelMessages().find((item) => item.message.ts === record.parent.ts);
+        const button = current && D.getReplyButton(current.row);
+        if (!button) throw new Error("The parent moved out of the loaded message list before its thread could open.");
+        button.click();
+      }
+      await this.waitForThread(record.parent);
+      const messages = new Map();
+      let lastSignature = "";
+      let stagnant = 0;
+      let enough = 0;
+      const deadline = Date.now() + Math.max(120000, this.options.delayMs * 150);
+
+      // Start at the root, then move down in overlapping increments so virtual rows are not skipped.
+      const firstPanel = D.findThreadPanel(document);
+      const firstScroll = firstPanel && D.findScrollContainer(firstPanel);
+      if (firstScroll) { firstScroll.scrollTop = 0; await this.pause(); }
+
+      for (let step = 0; step < 600 && Date.now() < deadline; step++) {
+        this.check();
+        let panel = D.findThreadPanel(document);
+        if (!panel) throw new Error("The thread panel closed before all replies were collected.");
+        await this.expandText(panel);
+        panel = D.findThreadPanel(document);
+        if (!panel) throw new Error("The thread panel disappeared.");
+        this.captureThread(panel, record, messages);
+        this.report("replies", `Reading replies for message ${this.result.threads.length} of ${this.options.count} (${record.replies.length}${validCount(record.expected_replies) ? "/" + record.expected_replies : ""})…`);
+
+        if (validCount(record.expected_replies) && record.replies.length >= record.expected_replies) {
+          // A second settled observation catches delayed content and reply-count updates.
+          enough++;
+          if (enough >= 2) { record.completeness = "complete"; return; }
+          await this.pause();
+          continue;
+        }
+        enough = 0;
+        const scroll = D.findScrollContainer(panel);
+        if (!scroll) break;
+        const signature = record.replies.map((item) => item.ts).join(",") + ":" + scroll.scrollHeight + ":" + Math.round(scroll.scrollTop);
+        const atBottom = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 4;
+        stagnant = atBottom && signature === lastSignature ? stagnant + 1 : 0;
+        lastSignature = signature;
+        if (stagnant >= 4) break;
+        if (scroll.clientHeight <= 0) throw new Error("The thread is hidden or has no visible scrolling area. Keep the channel visible and retry.");
+        scroll.scrollTop = Math.min(scroll.scrollHeight, scroll.scrollTop + Math.max(1, scroll.clientHeight * 0.65));
+        await this.pause();
+      }
+      record.completeness = validCount(record.expected_replies) ? "partial" : "unknown";
+      record.warnings.push(validCount(record.expected_replies)
+        ? `Slack showed ${record.expected_replies} replies, but ${record.replies.length} were collected before loading stopped or timed out.`
+        : "Slack did not expose a reliable reply count. The replies that loaded were saved; completeness is unknown.");
+    }
+
+    validateRecord(record) {
+      if ([record.parent, ...record.replies].some((message) => message.truncated)) {
+        record.completeness = "partial";
+        record.warnings.push("At least one message still has collapsed text. Its visible text was saved.");
+      }
+      if (record.replies.length && record.expected_replies === null && record.completeness !== "partial") record.completeness = "unknown";
+      record.warnings = unique(record.warnings);
+    }
+
+    async start(options = {}) {
+      if (this.running) throw new Error("An export is already running.");
+      const count = Number(options.count ?? 20);
+      if (!Number.isSafeInteger(count) || count < 1 || count > 1000) throw new Error("Choose a whole number from 1 to 1000.");
+      this.options = {
+        count,
+        position: options.position === "current" ? "current" : "latest",
+        mode: ["auto", "questions", "reviews", "threads"].includes(options.mode) ? options.mode : "auto",
+        delayMs: Math.min(5000, Math.max(300, Number(options.delayMs) || 900))
+      };
+      this.result = {
+        schema_version: "1.0", exported_at: new Date().toISOString(),
+        source: D.channelContext(document, location),
+        selection: { requested_count: count, position: this.options.position, mode: this.options.mode },
+        status: "partial", stop_reason: "in_progress", threads: [], warnings: []
+      };
+      this.running = true;
+      this.stopped = false;
+      this.abortController = new AbortController();
+      const seen = new Set();
+      try {
+        if (!this.result.source.channel_id || !/^https:\/\/app\.slack\.com\/client\//.test(location.href)) {
+          throw new Error("Open a Slack channel at app.slack.com before starting.");
+        }
+        this.channelList();
+        if (this.options.position === "latest") await this.seekLatest();
+        const anchor = this.currentAnchor();
+        if (!anchor) throw new Error("No messages are loaded. Wait for Slack to load the channel and try again.");
+        this.result.selection.anchor_ts = anchor;
+        let stagnant = 0;
+        let lastSignature = "";
+        let scrollSteps = 0;
+        while (this.result.threads.length < count) {
+          this.check();
+          const candidates = this.channelMessages().filter(({ message }) => compare(message.ts, anchor) <= 0 && !seen.has(message.ts));
+          if (candidates.length) {
+            stagnant = 0;
+            const candidate = candidates[candidates.length - 1];
+            await this.expandText(candidate.row);
+            const refreshed = this.channelMessages().find((item) => item.message.ts === candidate.message.ts) || candidate;
+            const parent = refreshed.message;
+            seen.add(parent.ts);
+            const record = { parent, replies: [], expected_replies: validCount(parent.reply_count) ? parent.reply_count : null, completeness: "partial", warnings: [] };
+            this.result.threads.push(record);
+            this.activeRecord = record;
+            this.report("opening", `Opening message ${this.result.threads.length} of ${count}…`);
+            try {
+              await this.readThread(record, refreshed.row);
+            } catch (error) {
+              if (["ExportStopped", "ChannelChanged"].includes(error.name)) throw error;
+              record.completeness = "partial";
+              record.warnings.push(String(error.message || error));
+              this.report("warning", "A thread could not be fully collected; its available text was kept.", { warning: String(error.message || error) });
+            }
+            this.validateRecord(record);
+            this.activeRecord = null;
+            await this.closeThread();
+            continue;
+          }
+          this.report("scrolling", `Loading older messages (${this.result.threads.length}/${count})…`);
+          const scroll = D.findScrollContainer(this.channelList());
+          if (!scroll) throw new Error("The channel scrollbar is unavailable; collected messages were kept.");
+          const signature = this.channelMessages().map((item) => item.message.ts).join(",") + ":" + scroll.scrollHeight + ":" + Math.round(scroll.scrollTop);
+          stagnant = signature === lastSignature ? stagnant + 1 : 0;
+          lastSignature = signature;
+          if (stagnant >= 5 || scrollSteps++ > Math.max(150, count * 20)) {
+            this.result.stop_reason = "no_more_loaded_messages";
+            this.result.warnings.push(`Requested ${count} parent messages, collected ${this.result.threads.length}. Slack did not load more older messages. This may be the start of available history or a loading limit.`);
+            break;
+          }
+          if (scroll.clientHeight <= 0) throw new Error("The channel is hidden or has no visible scrolling area. Keep the channel visible and retry.");
+          scroll.scrollTop = Math.max(0, scroll.scrollTop - Math.max(1, scroll.clientHeight * 0.65));
+          await this.pause();
+        }
+        if (this.result.threads.length === count) {
+          const complete = this.result.threads.every((record) => record.completeness === "complete");
+          this.result.status = complete ? "complete" : "partial";
+          this.result.stop_reason = complete ? "requested_count_collected" : "some_threads_incomplete";
+        }
+      } catch (error) {
+        if (this.activeRecord) {
+          this.activeRecord.completeness = "partial";
+          this.activeRecord.warnings.push(String(error.message || error));
+          this.validateRecord(this.activeRecord);
+        }
+        this.result.status = error.name === "ExportStopped" ? "stopped" : this.result.threads.length ? "partial" : "error";
+        this.result.stop_reason = error.name === "ExportStopped" ? "user_stopped" : error.name === "ChannelChanged" ? "channel_changed" : "collection_error";
+        this.result.warnings.push(String(error.message || error));
+      } finally {
+        this.running = false;
+        this.activeRecord = null;
+        this.result.exported_at = new Date().toISOString();
+        this.result.threads.sort((a, b) => compare(a.parent.ts, b.parent.ts));
+        this.result.warnings = unique(this.result.warnings);
+        this.report("done", this.result.status === "complete" ? "Collection complete. Choose a file format below." : "Collection finished with notes. Available text is ready to download.");
+      }
+      return this.getSnapshot();
+    }
+  }
+
+  globalThis.SlackExportCollector = SlackExportCollector;
+})();

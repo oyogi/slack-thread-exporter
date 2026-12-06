@@ -1,0 +1,289 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { test: nodeTest, before, after } = require('node:test');
+const { chromium, firefox } = require('playwright');
+const { installSlackFixture } = require('./slack-fixture.cjs');
+
+const extensionDirectory = path.resolve(__dirname, '../extension');
+let browser;
+const firefoxExecutable = process.env.FIREFOX_PATH || (fs.existsSync(firefox.executablePath()) ? firefox.executablePath() : null);
+const chromiumExecutable = process.env.CHROMIUM_PATH || [chromium.executablePath(), '/usr/lib/chromium/chromium', '/usr/bin/google-chrome'].find(candidate => fs.existsSync(candidate));
+const useFirefox = process.env.EXPORTER_BROWSER === 'firefox' || (!process.env.EXPORTER_BROWSER && Boolean(firefoxExecutable));
+const browserExecutable = useFirefox ? firefoxExecutable : chromiumExecutable;
+function test(name, options, fn) {
+  if (typeof options === 'function') { fn = options; options = {}; }
+  return nodeTest(name, { ...options, skip: !browserExecutable ? 'No usable local browser; install Playwright Firefox/Chromium or set FIREFOX_PATH/CHROMIUM_PATH.' : options?.skip }, fn);
+}
+
+before(async () => {
+  if (browserExecutable) browser = await (useFirefox ? firefox : chromium).launch({ executablePath: browserExecutable, headless: true, ...(!useFirefox ? { args: ['--no-sandbox'] } : {}) });
+});
+
+after(async () => { await browser?.close(); });
+
+async function fixturePage(options = {}, scripts = ['dom.js', 'collector.js', 'export.js']) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await page.route('**/*', route => {
+    if (route.request().isNavigationRequest()) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>' });
+    return route.abort();
+  });
+  await page.goto(`https://app.slack.com/client/TEXAMPLE/${options.channelId || 'C0ATDK81Z9N'}`);
+  await page.evaluate(installSlackFixture, options);
+  for (const script of scripts) await page.addScriptTag({ path: path.join(extensionDirectory, script) });
+  return page;
+}
+
+async function collect(page, options = {}) {
+  return page.evaluate(async parameters => {
+    window.progressEvents = [];
+    window.collector = new SlackExportCollector({ onProgress: event => window.progressEvents.push(event) });
+    return window.collector.start({ count: 3, position: 'latest', mode: 'auto', delayMs: 300, ...parameters });
+  }, options);
+}
+
+function makeMessage(ts, text, extras = {}) {
+  return { id: ts, ts, author: 'Example author', author_id: 'UEXAMPLE', text, permalink: null, reply_count: null, attachments: [], edited: false, ...extras };
+}
+
+function makeDataset(channelId = 'C0ATDK81Z9N') {
+  return {
+    schema_version: '1.0',
+    exported_at: '2026-12-05T12:00:00.000Z',
+    source: { workspace_id: 'TEXAMPLE', channel_id: channelId, channel_name: 'fixture', url: `https://app.slack.com/client/TEXAMPLE/${channelId}` },
+    selection: { requested_count: 1, position: 'latest', mode: 'auto' },
+    status: 'complete', stop_reason: 'Requested count collected', warnings: [],
+    threads: [{
+      parent: makeMessage('1796000000.123456', 'Question summary'),
+      replies: [makeMessage('1796000002.000002', 'The answer'), makeMessage('1796000001.000001', 'The structured question')],
+      expected_replies: 2, completeness: 'complete', warnings: [],
+    }],
+  };
+}
+
+test('DOM parsing separates channel roots from an open thread and retains exact timestamp strings', async t => {
+  const page = await fixturePage({ channelCount: 4, replyCount: 2, staticChannel: true, preopenIndex: 1 }, ['dom.js']);
+  t.after(() => page.close());
+  const result = await page.evaluate(() => {
+    const D = SlackExportDOM;
+    const list = D.findChannelList(document);
+    const panel = D.findThreadPanel(document);
+    return {
+      context: D.channelContext(document, location),
+      channel: D.messageRows(list).map(row => D.parseMessage(row)),
+      thread: D.messageRows(panel).map(row => D.parseMessage(row)),
+      root: D.getThreadParent(panel),
+      button: Boolean(D.getReplyButton(D.messageRows(list)[0])),
+      scrollable: D.findScrollContainer(list)?.className,
+    };
+  });
+  assert.equal(result.context.channel_id, 'C0ATDK81Z9N');
+  assert.equal(result.channel.length, 4);
+  assert.equal(result.thread.length, 3);
+  assert.equal(result.root.ts, '1796000100.100000');
+  assert.equal(result.channel[0].ts, '1796000000.100000');
+  assert.equal(result.channel[0].reply_count, 2);
+  assert.ok(result.button);
+  assert.match(result.scrollable, /c-scrollbar__hider/);
+});
+
+test('rich text retains paragraphs, code, localized emoji, mentions, and links without action controls', async t => {
+  const page = await fixturePage({ channelCount: 1 }, ['dom.js']);
+  t.after(() => page.close());
+  const result = await page.evaluate(() => {
+    const row = document.querySelector('.p-message_pane [data-qa="message_container"]');
+    row.querySelector('[data-qa="message-text"]').innerHTML = '<div class="p-rich_text_section">First line<br aria-hidden="true">Second line<span data-stringify-type="paragraph-break"></span>Another paragraph <img alt=":aprovado:" data-stringify-type="emoji" data-stringify-emoji=":white_check_mark:"><a class="c-member_slug" data-stringify-type="mention" data-stringify-label="@Example" href="/team/UEXAMPLE">Example</a> <a href="https://example.com/spec">Specification</a></div><pre>if (a &lt; b) {\n  return 1;\n}</pre><div data-qa="message_attachment_v2"><div class="c-message_attachment__text">Attachment details</div><button type="button">Open Task</button></div>';
+    return SlackExportDOM.parseMessage(row).text;
+  });
+  assert.match(result, /First line\nSecond line/);
+  assert.match(result, /Second line\n\nAnother paragraph/);
+  assert.match(result, /:white_check_mark:/);
+  assert.match(result, /@Example/);
+  assert.match(result, /https:\/\/example\.com\/spec/);
+  assert.match(result, /if \(a < b\) \{\n  return 1;/);
+  assert.match(result, /Attachment details/);
+  assert.doesNotMatch(result, /Open Task/);
+});
+
+test('latest N includes every reply and collects older channel windows without duplicates', { timeout: 65000 }, async t => {
+  const page = await fixturePage({ channelCount: 10, replyCount: 2, initialIndex: 1 });
+  t.after(() => page.close());
+  const result = await collect(page, { count: 6 });
+  assert.equal(result.threads.length, 6);
+  assert.equal(new Set(result.threads.map(thread => thread.parent.ts)).size, 6);
+  assert.deepEqual(result.threads.map(thread => thread.parent.text), Array.from({ length: 6 }, (_, index) => `Question summary ${index + 4}`));
+  for (const thread of result.threads) {
+    assert.equal(thread.replies.length, 2);
+    assert.equal(thread.completeness, 'complete');
+    const questionNumber = thread.parent.text.match(/\d+$/)[0];
+    assert.match(thread.replies[0].text, new RegExp(`Structured question ${questionNumber}:`));
+    assert.match(thread.replies[1].text, new RegExp(`question ${questionNumber}\\.`));
+  }
+  assert.equal(result.status, 'complete');
+  assert.ok(await page.evaluate(() => fixture.channelScrollEvents > 0));
+});
+
+test('a thread longer than a small 150px window yields all replies in chronological order', { timeout: 55000 }, async t => {
+  const page = await fixturePage({ channelCount: 1, replyCount: 14, threadHeight: 150 });
+  t.after(() => page.close());
+  const result = await collect(page, { count: 1 });
+  assert.equal(result.threads.length, 1);
+  const thread = result.threads[0];
+  assert.equal(thread.replies.length, 14);
+  assert.equal(thread.completeness, 'complete');
+  assert.deepEqual(thread.replies.map(reply => reply.ts), [...thread.replies.map(reply => reply.ts)].sort());
+  assert.ok(await page.evaluate(() => fixture.threadScrollEvents > 0));
+});
+
+test('current position anchors on visible messages and excludes newer overscan rows', { timeout: 45000 }, async t => {
+  const page = await fixturePage({ channelCount: 10, replyCount: 2, initialIndex: 2 });
+  t.after(() => page.close());
+  const expectedAnchor = await page.evaluate(() => {
+    const viewport = fixture.channelScroller.getBoundingClientRect();
+    return [...document.querySelectorAll('.p-message_pane [data-qa="message_container"]')].filter(row => {
+      const rect = row.getBoundingClientRect();
+      return rect.bottom > viewport.top && rect.top < viewport.bottom;
+    }).at(-1).getAttribute('data-msg-ts');
+  });
+  const result = await collect(page, { count: 2, position: 'current' });
+  assert.equal(result.selection.anchor_ts, expectedAnchor);
+  assert.equal(result.threads.length, 2);
+  assert.equal(result.threads.at(-1).parent.ts, expectedAnchor);
+  assert.equal(result.status, 'complete');
+  assert.ok(result.threads.every(thread => thread.parent.ts <= expectedAnchor));
+});
+
+test('unavailable older history produces an honest partial export and keeps every captured thread', { timeout: 45000 }, async t => {
+  const page = await fixturePage({ channelCount: 2, replyCount: 1 });
+  t.after(() => page.close());
+  const result = await collect(page, { count: 5 });
+  assert.equal(result.threads.length, 2);
+  assert.equal(result.status, 'partial');
+  assert.equal(result.stop_reason, 'no_more_loaded_messages');
+  assert.match(result.warnings.join(' '), /Requested 5 parent messages, collected 2/);
+  assert.ok(result.threads.every(thread => thread.completeness === 'complete'));
+});
+
+test('a larger advertised reply count never becomes a silently complete thread', { timeout: 45000 }, async t => {
+  const page = await fixturePage({ channelCount: 1, replyCount: 2, advertisedReplies: 5 });
+  t.after(() => page.close());
+  const result = await collect(page, { count: 1 });
+  assert.equal(result.status, 'partial');
+  assert.equal(result.threads[0].expected_replies, 5);
+  assert.equal(result.threads[0].replies.length, 2);
+  assert.equal(result.threads[0].completeness, 'partial');
+  assert.match(result.threads[0].warnings.join(' '), /5 replies, but 2 were collected/);
+});
+
+test('switching threads waits for the correct parent instead of exporting the previous panel', { timeout: 45000 }, async t => {
+  const page = await fixturePage({ channelCount: 3, replyCount: 2, preopenIndex: 0, openDelayMs: 750, staticChannel: true });
+  t.after(() => page.close());
+  const result = await collect(page, { count: 2 });
+  assert.equal(result.threads.length, 2);
+  for (const thread of result.threads) {
+    const questionNumber = thread.parent.text.match(/\d+$/)[0];
+    assert.match(thread.replies[0].text, new RegExp(`Structured question ${questionNumber}:`));
+  }
+});
+
+test('stopping while a different thread is stuck retains collected work without mixing replies', { timeout: 45000 }, async t => {
+  const page = await fixturePage({ channelCount: 3, replyCount: 2, stuckThreads: [1], staticChannel: true });
+  t.after(() => page.close());
+  const promise = collect(page, { count: 3 });
+  await page.waitForFunction(() => fixture.opened.includes(1), undefined, { timeout: 20000 });
+  await page.evaluate(() => collector.stop());
+  const result = await promise;
+  assert.ok(result.threads.some(thread => thread.parent.text === 'Question summary 2' && thread.replies.length === 2));
+  for (const thread of result.threads) {
+    const questionNumber = thread.parent.text.match(/\d+$/)[0];
+    for (const reply of thread.replies) assert.match(reply.text, new RegExp(`(?:question ${questionNumber}:|question ${questionNumber}\\.)`));
+  }
+  assert.notEqual(result.status, 'complete');
+  const snapshot = await page.evaluate(() => collector.getSnapshot());
+  assert.equal(snapshot.threads.length, result.threads.length);
+});
+
+test('navigating to a different channel stops collection and keeps source identity', { timeout: 45000 }, async t => {
+  const page = await fixturePage({ channelCount: 5, replyCount: 2, stuckThreads: [3], staticChannel: true });
+  t.after(() => page.close());
+  const promise = collect(page, { count: 5 });
+  await page.waitForFunction(() => fixture.opened.includes(3), undefined, { timeout: 20000 });
+  await page.evaluate(() => fixture.setChannel('COTHERCHANNEL'));
+  const result = await promise;
+  assert.equal(result.source.channel_id, 'C0ATDK81Z9N');
+  assert.notEqual(result.status, 'complete');
+  assert.match([result.stop_reason, ...(result.warnings || [])].join(' '), /channel|navigat/i);
+});
+
+test('question exports take the first chronological reply as question and preserve raw messages', async t => {
+  const page = await fixturePage({}, ['export.js']);
+  t.after(() => page.close());
+  const raw = makeDataset();
+  const result = await page.evaluate(data => {
+    const enriched = SlackExportFormat.enrich(data);
+    return { enriched, markdown: SlackExportFormat.toMarkdown(enriched), json: JSON.parse(SlackExportFormat.toJSON(enriched)) };
+  }, raw);
+  assert.equal(result.enriched.threads[0].question.text, 'The structured question');
+  assert.equal(result.enriched.threads[0].answers[0].text, 'The answer');
+  assert.equal(result.enriched.threads[0].parent.text, 'Question summary');
+  assert.equal(result.json.threads[0].replies.length, 2);
+  assert.match(result.markdown, /The structured question/);
+  assert.match(result.markdown, /The answer/);
+});
+
+test('review exports preserve feedback without inventing a verdict; missing questions remain missing', async t => {
+  const page = await fixturePage({}, ['export.js']);
+  t.after(() => page.close());
+  const result = await page.evaluate(({ review, empty }) => ({
+    review: SlackExportFormat.enrich(review),
+    empty: SlackExportFormat.enrich(empty),
+  }), {
+    review: makeDataset('C0C4AKT9ZDK'),
+    empty: { ...makeDataset(), status: 'partial', threads: [{ ...makeDataset().threads[0], replies: [], completeness: 'partial', warnings: ['Thread did not open'] }] },
+  });
+  assert.equal(result.review.threads[0].task.text, 'Question summary');
+  assert.equal(result.review.threads[0].review_feedback.length, 2);
+  assert.equal(result.review.threads[0].verdict, undefined);
+  assert.equal(result.empty.threads[0].question, null);
+  assert.deepEqual(result.empty.threads[0].answers, []);
+  assert.equal(result.empty.status, 'partial');
+});
+
+test('optional uploaded HTML snapshot parses channel and thread messages without requests', { skip: !process.env.SLACK_HTML_SNAPSHOT }, async t => {
+  const page = await fixturePage({}, []);
+  t.after(() => page.close());
+  const snapshot = fs.readFileSync(process.env.SLACK_HTML_SNAPSHOT, 'utf8');
+  await page.evaluate(source => {
+    const parsed = new DOMParser().parseFromString(source, 'text/html');
+    parsed.querySelectorAll('script, iframe, object, embed').forEach(node => node.remove());
+    parsed.querySelectorAll('*').forEach(node => {
+      for (const attribute of [...node.attributes]) if (/^on/i.test(attribute.name)) node.removeAttribute(attribute.name);
+    });
+    document.body.replaceChildren(...parsed.body.childNodes);
+  }, snapshot);
+  await page.addScriptTag({ path: path.join(extensionDirectory, 'dom.js') });
+  const result = await page.evaluate(() => {
+    const D = SlackExportDOM;
+    const list = D.findChannelList(document);
+    const panel = D.findThreadPanel(document);
+    const channelRows = D.messageRows(list);
+    const threadRows = D.messageRows(panel);
+    const parent = D.getThreadParent(panel);
+    return {
+      channelCount: channelRows.length,
+      threadCount: threadRows.length,
+      parentMatchesChannel: channelRows.some(row => D.parseMessage(row).ts === parent.ts),
+      exactTimestamps: [...channelRows, ...threadRows].every(row => D.parseMessage(row).ts === row.getAttribute('data-msg-ts')),
+      allHaveText: [...channelRows, ...threadRows].every(row => D.parseMessage(row).text.trim().length > 0),
+      replyCounts: channelRows.map(row => D.parseMessage(row).reply_count),
+    };
+  });
+  assert.equal(result.channelCount, 6);
+  assert.equal(result.threadCount, 2);
+  assert.ok(result.parentMatchesChannel);
+  assert.ok(result.exactTimestamps);
+  assert.ok(result.allHaveText);
+  assert.deepEqual(result.replyCounts, Array(6).fill(1));
+});

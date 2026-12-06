@@ -1,0 +1,131 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { test } = require('node:test');
+
+const context = vm.createContext({ URL });
+vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../extension/export.js'), 'utf8'), context);
+const format = context.SlackExportFormat;
+const local = value => JSON.parse(JSON.stringify(value));
+
+function message(ts, text, extras = {}) {
+  return { id: ts, ts, author: 'Example author', author_id: 'UEXAMPLE', text, permalink: 'https://example.slack.com/archives/CEXAMPLE/p1796000000123456', reply_count: null, attachments: [], edited: false, ...extras };
+}
+
+function dataset(channelId = 'C0ATDK81Z9N') {
+  return {
+    schema_version: '1.0', exported_at: '2026-12-05T12:00:00.000Z',
+    source: { workspace_id: 'TEXAMPLE', channel_id: channelId, channel_name: 'fixture', url: `https://app.slack.com/client/TEXAMPLE/${channelId}` },
+    selection: { requested_count: 1, position: 'latest', mode: 'auto' },
+    status: 'complete', stop_reason: 'requested_count_collected', warnings: [],
+    threads: [{
+      parent: message('1796000000.123456', 'Question summary'),
+      replies: [message('1796000002.000002', 'The answer'), message('1796000001.000001', 'The structured question')],
+      expected_replies: 2, completeness: 'complete', warnings: [],
+    }],
+  };
+}
+
+test('known channel mappings are automatic and explicit mode overrides remain available', () => {
+  assert.equal(format.resolveMode('C0ATDK81Z9N', 'auto'), 'questions');
+  assert.equal(format.resolveMode('C0C4AKT9ZDK', 'auto'), 'reviews');
+  assert.equal(format.resolveMode('CUNRECOGNIZED', 'auto'), 'threads');
+  assert.equal(format.resolveMode('C0C4AKT9ZDK', 'questions'), 'questions');
+});
+
+test('question mapping uses first chronological reply and preserves original parent/reply data', () => {
+  const raw = dataset();
+  const original = structuredClone(raw);
+  const result = local(format.enrich(raw));
+  assert.equal(result.threads[0].question.text, 'The structured question');
+  assert.equal(result.threads[0].answers[0].text, 'The answer');
+  assert.equal(result.threads[0].question_summary.text, 'Question summary');
+  assert.equal(result.threads[0].mapping_status, 'positional');
+  assert.deepEqual(result.threads[0].replies, original.threads[0].replies);
+  assert.deepEqual(raw, original);
+  assert.equal(result.counts.captured_threads, 1);
+  assert.equal(result.counts.captured_replies, 2);
+});
+
+test('timestamp ordering compares decimal strings accurately across lengths and fractional precision', () => {
+  const raw = dataset();
+  raw.threads[0].replies = [
+    message('1796000001.000002', 'Third'),
+    message('1796000001.000001', 'Second'),
+    message('999999999.999999', 'First'),
+    message('1796000001.1', 'Fourth'),
+  ];
+  const result = local(format.enrich(raw));
+  assert.equal(result.threads[0].question.text, 'First');
+  assert.deepEqual(result.threads[0].answers.map(reply => reply.text), ['Second', 'Third', 'Fourth']);
+  assert.equal(result.threads[0].answers[0].ts, '1796000001.000001');
+});
+
+test('review mapping preserves every feedback reply without manufacturing an approval verdict', () => {
+  const raw = dataset('C0C4AKT9ZDK');
+  const result = local(format.enrich(raw));
+  assert.equal(result.export_mode, 'reviews');
+  assert.equal(result.threads[0].task.text, 'Question summary');
+  assert.equal(result.threads[0].review_feedback.length, 2);
+  assert.equal(result.threads[0].verdict, undefined);
+  assert.equal(result.threads[0].approved, undefined);
+  assert.match(result.mapping_note, /No approval verdict is inferred/);
+});
+
+test('missing and incomplete question threads cannot be silently represented as verified answers', () => {
+  const raw = dataset();
+  raw.status = 'partial';
+  raw.threads[0].completeness = 'partial';
+  raw.threads[0].warnings.push('Thread did not load completely');
+  const partial = local(format.enrich(raw));
+  assert.equal(partial.threads[0].mapping_status, 'provisional');
+  assert.match(format.toMarkdown(raw), /Earlier replies may be missing/);
+  raw.threads[0].replies = [];
+  const empty = local(format.enrich(raw));
+  assert.equal(empty.threads[0].question, null);
+  assert.deepEqual(empty.threads[0].answers, []);
+  assert.equal(empty.status, 'partial');
+  assert.match(format.toMarkdown(raw), /\[Not captured\.\]/);
+});
+
+test('JSON round-trip retains Unicode, multiline code, attachment metadata, and exact IDs', () => {
+  const raw = dataset();
+  const text = 'Olá, question!\n\n```cpp\nif (a < b) {\n  return "✓";\n}\n```\n\nA literal ``` sequence.';
+  raw.threads[0].replies[1].text = text;
+  raw.threads[0].replies[1].attachments = [{ title: 'Reference', text: 'Visible details', url: 'https://example.com/reference' }];
+  const roundtrip = JSON.parse(format.toJSON(raw));
+  assert.equal(roundtrip.threads[0].question.text, text);
+  assert.equal(roundtrip.threads[0].question.ts, '1796000001.000001');
+  assert.deepEqual(roundtrip.threads[0].question.attachments, raw.threads[0].replies[1].attachments);
+  const markdown = format.toMarkdown(raw);
+  assert.match(markdown, /> if \(a < b\) \{\n>   return "✓";/);
+  assert.match(markdown, /https:\/\/example\.com\/reference/);
+  assert.match(markdown, /quoted data/);
+});
+
+test('Markdown includes counts and warnings, safely handles labels, and does not emit dangerous links', () => {
+  const raw = dataset();
+  raw.source.channel_name = 'A\n# misleading heading';
+  raw.status = 'stopped';
+  raw.selection.requested_count = 20;
+  raw.warnings.push('User stopped the collection');
+  raw.threads[0].parent.permalink = 'javascript:alert(1)';
+  const markdown = format.toMarkdown(raw);
+  assert.match(markdown, /1 of 20 requested parent messages; 2 replies/);
+  assert.match(markdown, /Run status:\*\* stopped/);
+  assert.match(markdown, /User stopped the collection/);
+  assert.doesNotMatch(markdown, /javascript:/);
+  assert.doesNotMatch(markdown, /^# misleading heading/m);
+});
+
+test('repeated enrichment is stable and export filenames cannot escape the downloads directory', () => {
+  const raw = dataset();
+  assert.equal(format.toJSON(format.enrich(raw)), format.toJSON(raw));
+  raw.source.channel_name = '../../folder\\unsafe:*?name';
+  const filename = format.filename(raw, 'json');
+  assert.match(filename, /^slack-[A-Za-z0-9_-]+\.json$/);
+  assert.doesNotMatch(filename, /\.\.|[\\/]/);
+});
