@@ -547,5 +547,8 @@
   },
   "wrongRunTab": {
     "message": "This collection does not belong to this Slack tab."
+  },
+  "collector_source_reloaded": {
+    "message": "The Slack page was reloaded or left. Collection stopped; captured messages were kept."
   }
 }

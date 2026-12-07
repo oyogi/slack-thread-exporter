@@ -547,5 +547,8 @@
   },
   "wrongRunTab": {
     "message": "Esta coleta não pertence a esta aba do Slack."
+  },
+  "collector_source_reloaded": {
+    "message": "A página do Slack foi recarregada ou fechada. A coleta foi interrompida; as mensagens coletadas foram preservadas."
   }
 }

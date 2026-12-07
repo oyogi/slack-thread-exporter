@@ -217,6 +217,29 @@ test('navigating to a different channel stops collection and keeps source identi
   assert.match([result.stop_reason, ...(result.warnings || [])].join(' '), /channel|navigat/i);
 });
 
+test('source interruptions retain their cause and captured replies without claiming a user stop', { timeout: 30000 }, async t => {
+  for (const reason of ['channel_changed', 'source_tab_reloaded']) {
+    const page = await fixturePage({ channelCount: 1, replyCount: 8, threadHeight: 150 });
+    t.after(() => page.close());
+    const result = await page.evaluate(async stopReason => {
+      const instance = new SlackExportCollector({ onProgress(event) {
+        if (event.phase === 'replies' && event.replies > 0) {
+          instance.stop(stopReason);
+          instance.stop(); // A later request must not overwrite the first cause.
+        }
+      } });
+      return instance.start({ count: 1, position: 'current', delayMs: 300 });
+    }, reason);
+    assert.equal(result.status, 'partial');
+    assert.equal(result.stop_reason, reason);
+    assert.equal(result.source.channel_id, 'C0ATDK81Z9N');
+    assert.equal(result.threads.length, 1);
+    assert.ok(result.threads[0].replies.length > 0, 'the latest captured replies must survive interruption');
+    assert.doesNotMatch(JSON.stringify(result.warnings), /Stopped by you/);
+    assert.doesNotMatch(JSON.stringify(result.threads[0].warnings), /Stopped by you/);
+  }
+});
+
 test('question exports take the first chronological reply as question and preserve raw messages', async t => {
   const page = await fixturePage({}, ['export.js']);
   t.after(() => page.close());

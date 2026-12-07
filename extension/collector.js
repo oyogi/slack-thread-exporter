@@ -23,8 +23,9 @@
       this.activeRecord = null;
     }
 
-    stop() {
-      if (!this.running) return;
+    stop(reason = "user_stopped") {
+      if (!this.running || this.stopped) return;
+      this.stopReason = ["channel_changed", "source_tab_reloaded"].includes(reason) ? reason : "user_stopped";
       this.stopped = true;
       this.abortController.abort();
     }
@@ -34,7 +35,11 @@
     }
 
     check() {
-      if (this.stopped) throw reasonError("ExportStopped", t("collector_stopped", "Stopped by you; collected messages were kept."));
+      if (this.stopped) {
+        if (this.stopReason === "channel_changed") throw reasonError("ChannelChanged", t("collector_channel_changed", "Slack changed channels or workspaces. The export stopped to keep conversations separate."));
+        if (this.stopReason === "source_tab_reloaded") throw reasonError("SourceUnloaded", t("collector_source_reloaded", "The Slack page was reloaded or left. Collection stopped; captured messages were kept."));
+        throw reasonError("ExportStopped", t("collector_stopped", "Stopped by you; collected messages were kept."));
+      }
       const current = D.channelContext(document, location);
       if (this.result && (current.channel_id !== this.result.source.channel_id || current.workspace_id !== this.result.source.workspace_id)) {
         throw reasonError("ChannelChanged", t("collector_channel_changed", "Slack changed channels or workspaces. The export stopped to keep conversations separate."));
@@ -288,7 +293,7 @@
         count,
         position: options.position === "current" ? "current" : "latest",
         mode: ["auto", "questions", "reviews", "threads"].includes(options.mode) ? options.mode : "auto",
-        delayMs: Math.min(5000, Math.max(300, Number(options.delayMs) || 900))
+        delayMs: Math.min(5000, Math.max(300, Number(options.delayMs) || 500))
       };
       this.result = {
         schema_version: "1.0", exported_at: new Date().toISOString(),
@@ -298,6 +303,7 @@
       };
       this.running = true;
       this.stopped = false;
+      this.stopReason = null;
       this.abortController = new AbortController();
       const seen = new Set();
       try {
@@ -329,7 +335,7 @@
             try {
               await this.readThread(record, refreshed.row);
             } catch (error) {
-              if (["ExportStopped", "ChannelChanged"].includes(error.name)) throw error;
+              if (["ExportStopped", "ChannelChanged", "SourceUnloaded"].includes(error.name)) throw error;
               record.completeness = "partial";
               record.warnings.push(String(error.message || error));
               this.report("warning", t("collector_thread_incomplete", "A thread could not be fully collected; its available text was kept."), { warning: String(error.message || error) });
@@ -366,7 +372,7 @@
           this.validateRecord(this.activeRecord);
         }
         this.result.status = error.name === "ExportStopped" ? "stopped" : this.result.threads.length ? "partial" : "error";
-        this.result.stop_reason = error.name === "ExportStopped" ? "user_stopped" : error.name === "ChannelChanged" ? "channel_changed" : "collection_error";
+        this.result.stop_reason = error.name === "ExportStopped" ? "user_stopped" : error.name === "ChannelChanged" ? "channel_changed" : error.name === "SourceUnloaded" ? "source_tab_reloaded" : "collection_error";
         this.result.warnings.push(String(error.message || error));
       } finally {
         this.running = false;
