@@ -7,7 +7,9 @@ Validated on 2026-12-07. All fixtures, message text, exports, and screenshots ar
 - 56 non-browser regression tests passed.
 - Local Chromium tests with invented Slack messages verified count slider synchronization, exact numeric input, saved preferences, light/dark layout, and channel switching.
 - The Firefox-only UI suite, toolbar entry test, and Mozilla lint were not rerun because Firefox and Node development dependencies were unavailable. Earlier results below are historical.
-- Publishing screenshots are from the earlier UI and should be refreshed before AMO submission.
+- Publication review: regenerated both 1280 × 800 listing screenshots from the unmodified 1.5.3 panel in a synthetic Chromium fixture; updated icon documentation, localized listing text, privacy policy, reviewer notes and test-workspace instructions.
+- Re-ran all 56 non-browser tests and bilingual Chromium checks: range keyboard bounds, numeric input synchronization, saved preferences, partial JSON, and a new collection after a same-document channel switch.
+- Native Firefox, the Mozilla lint tool, the AMO validator, and authenticated Slack are still pending. The test-workspace credentials must be supplied privately by the maintainer. No runtime changes were made in the publication-only review.
 
 ## Additional checks in 1.5.2
 

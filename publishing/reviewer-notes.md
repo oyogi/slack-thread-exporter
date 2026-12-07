@@ -1,4 +1,4 @@
-# Notes for AMO reviewers — 1.5.1
+# Notes for AMO reviewers — 1.5.3
 
 ## Purpose and access
 
@@ -6,13 +6,13 @@ This extension exports Slack parent messages and their thread replies to local J
 
 The add-on is an independent project. It does not impersonate Slack or use Slack's logo. Its public repository contains only extension code, documentation, tooling, and invented test data.
 
-Normal use requires the reviewer's own Slack login and a channel containing test messages and thread replies. No developer workspace, shared Slack credentials, or real conversation data is supplied. An offline automated fixture is available for reproducible review without a Slack account.
+Normal use requires a Slack login and a channel with test messages and thread replies. The maintainer must append access details for a dedicated demonstration account/workspace in the private AMO reviewer field before submission. No credentials belong in this public file or ZIPs. An offline automated fixture is also available for reproducible checks; it supplements, not replaces, authenticated testing.
 
 ## Manual check
 
 1. Install the add-on in Firefox desktop 140+.
 2. Open a Slack channel and click the add-on toolbar action. The compact panel opens inside Slack; no progress tab is created.
-3. Select two parent messages, **Latest messages** or **Current position**, and use the default **500 ms** loading interval.
+3. Select two parent messages using the numeric input or slider, choose **Latest** or **Current position**, and leave the default **500 ms** loading interval.
 4. Select **Collect**. The extension scrolls the channel and opens thread replies through Slack's own UI. The source tab must remain open on that channel; other tabs may be used.
 5. Save a partial export while collection runs, or choose **Stop & keep partial**. Download opens Firefox's Save As dialog with one JSON file.
 6. Change channels while idle: the panel updates without another toolbar click. Reload Slack: the panel returns and the latest saved result can be downloaded. Collection never restarts automatically.
@@ -42,7 +42,7 @@ Changing the source channel during collection stops the run and keeps the saved 
 
 The source repository is https://github.com/oyogi/slack-thread-exporter. The submitted extension is plain, readable JavaScript with no build transform, minification, obfuscation, bundler, or runtime dependency. npm dependencies are development/test tools only, pinned by package-lock.json. `python3 scripts/package.py` creates the ZIP by copying reviewed files; Python 3.9+ is required.
 
-After extracting the source ZIP:
+After extracting the source ZIP, the runtime package can be rebuilt offline with `python3 scripts/package.py`. For the development tests (optional):
 
 ```bash
 npm ci

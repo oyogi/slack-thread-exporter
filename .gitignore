@@ -31,3 +31,7 @@ profiles/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+# Generated listing screenshots (included in the AMO kit).
+publishing/assets/01-controls-en.png
+publishing/assets/02-partial-pt-BR.png

@@ -10,6 +10,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 EXTENSION = ROOT / "extension"
 OUTPUT = ROOT / "dist"
+SCREENSHOTS = ("publishing/assets/01-controls-en.png", "publishing/assets/02-partial-pt-BR.png")
 
 
 def source_files():
@@ -27,6 +28,8 @@ def source_files():
         if not file.is_file():
             continue
         relative = file.relative_to(ROOT)
+        if relative.as_posix() in SCREENSHOTS:
+            continue
         if str(relative) in allowed_top:
             files.append(file)
         elif relative.parts[0] in allowed_roots and file.suffix in allowed_suffixes:
@@ -81,6 +84,11 @@ def main():
     submission_entries = [(addon, addon.name), (source, source.name)]
     submission_entries.extend((ROOT / name, name) for name in ("PUBLISHING.md", "PRIVACY.md", "LICENSE", "VALIDATION.md"))
     submission_entries.extend((file, file.relative_to(ROOT)) for file in sources if file.is_relative_to(ROOT / "publishing"))
+    for name in SCREENSHOTS:
+        if (ROOT / name).is_file():
+            submission_entries.append((ROOT / name, name))
+        else:
+            print(f"Listing screenshot missing: {name}; run scripts/capture-listing.py before submission.")
     write_archive(submission, submission_entries)
     hashes = []
     for file in (addon, source, submission):

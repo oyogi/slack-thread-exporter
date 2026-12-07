@@ -1,10 +1,10 @@
 # Publicar no Firefox Add-ons (AMO)
 
-O pacote 1.5.3 está preparado para submissão. **Este repositório não comprova publicação, assinatura ou aprovação da Mozilla.** O upload precisa ser feito pela conta Mozilla do mantenedor. O GitHub continua separado da extensão.
+O pacote 1.5.3 está preparado para a validação de submissão. Antes de concluir, forneça um acesso de teste aos revisores e valide o fluxo no Firefox real. **Este repositório não comprova publicação, assinatura ou aprovação da Mozilla.** O upload precisa ser feito pela conta Mozilla do mantenedor. O GitHub continua separado da extensão.
 
 ## Pacotes
 
-Execute `npm run build` depois de revisar e adicionar os arquivos ao Git:
+Execute `npm run build` depois de revisar e adicionar os arquivos ao Git. Para gerar as capturas da página, siga [publishing/assets/README.md](publishing/assets/README.md). O kit final deve incluir as duas capturas:
 
 | Arquivo em `dist/` | Uso |
 | --- | --- |
@@ -26,12 +26,12 @@ O ID mudou na versão **1.5.0** em relação às instalações temporárias anti
 
 ## Enviar
 
-1. Confira [VALIDATION.md](VALIDATION.md) e faça uma coleta curta em um canal de teste do Slack autenticado. A automação deste projeto usa somente dados fictícios; não certifica o DOM atual de um workspace real.
+1. Confira [VALIDATION.md](VALIDATION.md), execute `npm run lint` e teste o ZIP temporariamente no Firefox real. Prepare o workspace de demonstração seguindo [publishing/review-setup.md](publishing/review-setup.md). A automação usa somente dados fictícios; não certifica o DOM atual de um workspace real.
 2. Entre no [Developer Hub da Mozilla](https://addons.mozilla.org/developers/), leia os termos e escolha **Submit a New Add-on → On this site**.
 3. Envie **`slack-thread-exporter-firefox-v1.5.3.zip`**. Selecione Firefox de desktop. Android não é declarado nesta versão.
 4. Revise o resultado do validador do AMO. O resultado local de `web-ext lint` não substitui a validação e revisão da Mozilla.
 5. Preencha a página usando [inglês](publishing/listing.en.md) e [português](publishing/listing.pt-BR.md). Os resumos ficam abaixo de 250 caracteres. Categoria sugerida: **Other / Outros**, se disponível na lista atual.
-6. Use a licença MIT, a [política de privacidade](PRIVACY.md) e as [notas para revisores](publishing/reviewer-notes.md). Não invente e-mail, conta de teste ou credenciais: use os dados reais do perfil do mantenedor quando o formulário pedir.
+6. Use a licença MIT, a [política de privacidade](PRIVACY.md) e as [notas para revisores](publishing/reviewer-notes.md). As políticas AMO exigem informações e credenciais de teste quando o funcionamento depende de login. Acrescente os dados de acesso do workspace de demonstração somente no campo privado **Notes for Reviewers**, nunca no GitHub ou nos ZIPs. Não use sua conta pessoal.
 7. Envie o ícone PNG de `publishing/assets/` e as capturas fictícias indicadas nos textos da página. Revise a prévia da página antes de concluir a submissão.
 8. Acompanhe o Developer Hub. Só anuncie instalação permanente e publique um link AMO depois de confirmar a página, o ID, a versão e o arquivo assinado fornecido pela Mozilla.
 

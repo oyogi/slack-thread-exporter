@@ -16,7 +16,7 @@ Turn Slack conversations into structured JSON for your own analysis. Choose 1–
 - Follow progress, stop collection, and download a partial result in the same Slack panel.
 - Switch channels without reopening the panel. Changing channels during collection stops the current run and preserves the partial export.
 - Recover the latest saved export after a tab reload.
-- Adjust the loading interval with a slider; the default is 500 ms.
+- Set the message count with a slider or exact numeric input; adjust the loading interval (500 ms by default).
 - Use English or Brazilian Portuguese, based on your Firefox language.
 
 The panel sits against the page's top and right edges. It follows Firefox's light or dark theme and supports keyboard navigation. Collection starts only when you ask it to.
@@ -42,6 +42,6 @@ This is an independent extension, not affiliated with or endorsed by Slack or Sa
 2. Track collection and save a partial or finished export inside Slack. Invented demonstration conversation.
 
 
-## Version notes — 1.5.1
+## Version notes — 1.5.3
 
-Improved collection reliability: wait for pending messages before choosing a starting point, retain shortened edits and already-captured replies, and avoid collapsing expanded text. Fixed cancellation while starting, settings shared between tabs, delayed panel restoration, and download feedback. The add-on ID is unchanged from 1.5.0.
+A more compact panel, a synchronized message-count slider, and improved channel-switch detection without a page reload. The independent multicolor channel/download icon, local JSON export, and the add-on ID are unchanged.
