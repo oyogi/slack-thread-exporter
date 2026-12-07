@@ -12,56 +12,64 @@
   const shadow = host.attachShadow({ mode: "closed" });
   shadow.innerHTML = `
     <style>
-      :host { all: initial; position: fixed; top: 0; right: 0; z-index: 2147483646; color-scheme: light; }
+      :host { all: initial; position: fixed; top: 0; right: 0; z-index: 2147483646; color-scheme: light dark; --surface: #fff; --subtle: #f5f6f7; --text: #20252a; --muted: #626a73; --border: #d6dadd; --control-border: #868e96; --control: #fff; --hover: #eceff2; --primary: #2b3138; --primary-hover: #171c22; --primary-text: #fff; --focus: #386b9e; --track: #e4e8ec; }
       *, *::before, *::after { box-sizing: border-box; }
-      .panel, .reopen { font: 14px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #242424; }
-      .panel { width: 336px; max-width: 100vw; max-height: 100vh; max-height: 100dvh; overflow: auto; background: #fff; border: 1px solid #bdbdbd; border-radius: 0; }
-      header { display: flex; align-items: flex-start; gap: 8px; padding: 8px 8px 8px 12px; border-bottom: 1px solid #dedede; }
-      .heading { min-width: 0; flex: 1; padding-top: 3px; }
-      h1 { margin: 0; font-size: 16px; line-height: 1.4; font-weight: 650; }
-      .source, .hint { color: #616161; font-size: 12px; overflow-wrap: anywhere; }
-      .source { margin-top: 2px; }
+      .panel, .reopen { font: 14px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--text); }
+      .panel { display: flex; flex-direction: column; width: 336px; max-width: 100vw; max-height: 100vh; max-height: 100dvh; overflow: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: 0; }
+      header { flex: 0 0 auto; display: flex; align-items: flex-start; gap: 8px; padding: 10px 8px 10px 14px; background: var(--subtle); border-bottom: 1px solid var(--border); }
+      .heading { min-width: 0; flex: 1; padding-top: 2px; }
+      h1 { margin: 0; font-size: 16px; line-height: 1.4; font-weight: 700; }
+      .source, .hint { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+      .source { margin-top: 3px; font-weight: 500; }
       #mode-note { margin: 2px 0 0; }
-      main { padding: 10px 12px 12px; }
+      main { flex: 1 1 auto; min-height: 0; padding: 12px 14px 14px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
       fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-      label { display: block; margin: 8px 0 4px; font-size: 13px; font-weight: 600; }
+      label { display: block; margin: 12px 0 5px; font-size: 13px; font-weight: 650; }
       #settings > label:first-child { margin-top: 0; }
       input, select, button, summary { font: inherit; min-width: 44px; min-height: 44px; }
-      input, select { display: block; width: 100%; padding: 10px; border: 1px solid #bdbdbd; border-radius: 4px; background: #fff; color: #242424; }
-      #count { min-height: 52px; font-size: 20px; }
-      .hint { margin: 4px 0 0; }
-      button { padding: 10px 12px; border: 1px solid #bdbdbd; border-radius: 4px; background: #fff; color: #242424; font-weight: 600; cursor: pointer; }
-      button:hover:enabled, summary:hover { background: #f1f1f1; }
-      button:disabled, button[aria-disabled="true"] { color: #757575; cursor: default; }
-      input:disabled, select:disabled { color: #757575; background: #f5f5f5; }
-      button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #386b9e; outline-offset: 2px; }
-      #minimize { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border-color: transparent; font-size: 24px; font-weight: 400; }
-      .primary { width: 100%; border-color: #383838; background: #383838; color: #fff; }
-      .primary:hover:enabled { background: #222; }
-      .primary:disabled { background: #ededed; border-color: #d0d0d0; }
+      input, select { display: block; width: 100%; padding: 10px; border: 1px solid var(--control-border); border-radius: 5px; background: var(--control); color: var(--text); }
+      #count { min-height: 52px; font-size: 22px; font-variant-numeric: tabular-nums; }
+      .hint { margin: 5px 0 0; }
+      button { padding: 10px 12px; border: 1px solid var(--control-border); border-radius: 5px; background: var(--control); color: var(--text); font-weight: 650; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
+      button:hover:enabled:not([aria-disabled="true"]), summary:hover { background: var(--hover); }
+      button:disabled, button[aria-disabled="true"] { color: var(--muted); cursor: default; }
+      button[aria-busy="true"] { cursor: progress; }
+      input:disabled, select:disabled { color: var(--muted); background: var(--subtle); }
+      button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+      #minimize { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); font-size: 24px; font-weight: 400; }
+      #minimize:hover { background: var(--hover); color: var(--text); }
+      .primary { width: 100%; border-color: var(--primary); background: var(--primary); color: var(--primary-text); }
+      .primary:hover:enabled:not([aria-disabled="true"]) { background: var(--primary-hover); border-color: var(--primary-hover); }
+      .primary:disabled { background: var(--subtle); border-color: var(--border); }
+      .primary[aria-disabled="true"] { color: var(--primary-text); opacity: .75; }
       .actions { margin-top: 8px; }
       #stop { width: 100%; }
-      details { margin-top: 4px; }
-      summary { padding: 12px 0 10px; color: #616161; font-size: 12px; cursor: pointer; }
-      details label { margin-top: 0; }
-      .statusbox { margin-bottom: 10px; }
+      details { margin-top: 6px; }
+      summary { padding: 12px 0 10px; border-radius: 4px; color: var(--muted); font-size: 12px; cursor: pointer; }
+      details label { margin-top: 2px; }
+      .statusbox { margin-bottom: 12px; }
       .panel[data-state="idle"] .statusbox { margin-bottom: 0; }
-      .status { white-space: pre-line; overflow-wrap: anywhere; font-size: 13px; }
-      .summary { margin: 4px 0 0; color: #616161; font-size: 12px; }
-      progress { display: block; width: 100%; height: 6px; margin-top: 8px; accent-color: #386b9e; }
-      .warning { margin-top: 6px; color: #616161; white-space: pre-line; overflow-wrap: anywhere; font-size: 12px; }
-      .downloads { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 12px; }
+      .status { white-space: pre-line; overflow-wrap: anywhere; font-size: 14px; font-weight: 650; }
+      .summary { margin: 6px 0 0; color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
+      progress { display: block; width: 100%; height: 6px; margin-top: 10px; border: 0; border-radius: 3px; overflow: hidden; background: var(--track); accent-color: var(--focus); }
+      progress::-moz-progress-bar { background: var(--focus); }
+      .detail { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+      .warning { margin-top: 8px; padding-left: 8px; border-left: 2px solid var(--control-border); color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; font-size: 12px; }
+      .downloads { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-bottom: 12px; }
       .downloads button { min-width: 0; }
-      #monitor { width: 100%; margin-bottom: 8px; }
-      .run-note { margin-top: 10px; }
-      .reopen { padding: 10px 12px; background: #fff; border: 1px solid #bdbdbd; border-radius: 4px; }
+      .downloads .hint { margin: 0; }
+      #monitor { width: 100%; margin-bottom: 12px; }
+      .run-note { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); line-height: 1.5; }
+      .reopen { padding: 10px 12px; background: var(--surface); border: 1px solid var(--control-border); border-radius: 0; }
       [hidden] { display: none !important; }
+      @media (prefers-color-scheme: dark) { :host { --surface: #202428; --subtle: #282d33; --text: #f0f2f4; --muted: #b6bec8; --border: #464e58; --control-border: #77828e; --control: #272d34; --hover: #353e48; --primary: #e1e7ee; --primary-hover: #fff; --primary-text: #20262d; --focus: #91bce8; --track: #414b56; } }
+      @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
     </style>
     <section class="panel" aria-labelledby="title" data-state="idle">
       <header><div class="heading"><h1 id="title" data-i18n="appTitle">Slack export</h1><div class="source" id="source"></div><p class="hint" id="mode-note"></p></div><button type="button" id="minimize" aria-label="Minimize Slack export" data-i18n-aria-label="minimizeExport" title="Minimize" data-i18n-title="minimize">−</button></header>
       <main>
-        <div class="statusbox" id="statusbox"><div id="status" class="status" role="status" aria-live="polite" aria-atomic="true"></div><p id="summary" class="summary" hidden></p><progress id="progress" value="0" max="10" hidden aria-label="Messages collected" data-i18n-aria-label="messagesCollected"></progress><div id="warning" class="warning" hidden></div><p id="export-source" class="hint" hidden></p></div>
-        <div class="downloads" id="downloads" aria-label="Download export" data-i18n-aria-label="downloadExport" hidden><button type="button" class="primary" id="json" data-i18n="downloadExport">Download export</button><p class="hint" data-i18n="jsonHint">JSON file, ready for an LLM.</p></div>
+        <div class="statusbox" id="statusbox"><div id="status" class="status" role="status" aria-live="polite" aria-atomic="true"></div><p id="summary" class="summary" hidden></p><progress id="progress" value="0" max="10" hidden aria-label="Messages collected" data-i18n-aria-label="messagesCollected"></progress><p id="detail" class="detail" hidden></p><div id="warning" class="warning" hidden></div><p id="export-source" class="hint" hidden></p></div>
+        <div class="downloads" id="downloads" aria-label="Download export" data-i18n-aria-label="downloadExport" hidden><button type="button" class="primary" id="json" data-i18n="downloadExport">Download export</button><p class="hint" data-i18n="jsonHint">JSON with messages and replies.</p></div>
         <button type="button" id="monitor" data-i18n="openProgress" hidden>Open progress</button>
         <form id="form">
           <fieldset id="settings">
@@ -72,7 +80,7 @@
           </fieldset>
           <div class="actions"><button class="primary" id="start" type="submit" data-i18n="collect">Collect</button><button id="stop" type="button" data-i18n="stopKeepPartial" hidden>Stop &amp; keep partial</button></div>
         </form>
-        <p class="hint run-note" data-i18n="panelRunHint">Slack stays open; progress opens in another tab. The last export is saved on this device until the next collection or Clear.</p>
+        <p class="hint run-note" data-i18n="panelRunHint">Keep Slack open. Progress opens in another tab; your last export stays saved locally.</p>
       </main>
     </section>
     <button type="button" id="reopen" class="reopen" data-i18n="appTitle" hidden>Slack export</button>`;
@@ -80,7 +88,11 @@
   host.lang = i18n?.language || "en";
   document.documentElement.appendChild(host);
 
-  const $ = (selector) => shadow.querySelector(selector);
+  const nodes = new Map();
+  const $ = (selector) => {
+    if (!nodes.has(selector)) nodes.set(selector, shadow.querySelector(selector));
+    return nodes.get(selector);
+  };
   const panel = $(".panel");
   const form = $("#form");
   let collector = null;
@@ -112,7 +124,25 @@
 
   function status(message) {
     $("#statusbox").hidden = !message;
+    if ($("#status").textContent !== String(message ?? "")) detail("");
     setText($("#status"), message);
+  }
+
+  function detail(message) {
+    const value = String(message || "").trim();
+    setText($("#detail"), value);
+    $("#detail").hidden = !value || value === $("#status").textContent;
+  }
+
+  function busy(button, active, label, idleLabel) {
+    if (active) {
+      button.setAttribute("aria-busy", "true");
+      button.setAttribute("aria-disabled", "true");
+    } else {
+      button.removeAttribute("aria-busy");
+      button.removeAttribute("aria-disabled");
+    }
+    setText(button, active ? label : idleLabel);
   }
 
   function renderWarnings() {
@@ -137,49 +167,28 @@
   }
 
   function createCheckpointQueue(id) {
-    let pending = null;
-    let drainPromise = null;
-    let accepting = true;
-    function pump() {
-      if (drainPromise || !pending) return;
-      drainPromise = (async () => {
-        while (pending) {
-          const checkpoint = pending;
-          pending = null;
-          try { await request({ type: "SE_RUN_CHECKPOINT", runId: id, ...checkpoint }); }
-          catch (error) {
-            if (runId === id) serviceWarning("save", t("autosaveFailed", "Autosave failed. Keep this Slack tab open and download the result here if saving remains unavailable. $1", [error.message]));
-          }
-        }
-      })().finally(() => {
-        drainPromise = null;
-        if (pending) pump();
-      });
-    }
-    return {
-      push(checkpoint) {
-        if (!accepting) return;
-        // At most one request is in flight; newer snapshots replace the queued one.
-        pending = checkpoint;
-        pump();
+    return globalThis.SlackExportCheckpoints.create({
+      capture() {
+        const snapshot = collector?.getSnapshot?.();
+        return snapshot ? { dataset: snapshot, progress: lastProgress } : null;
       },
-      async flush() {
-        accepting = false;
-        while (drainPromise || pending) {
-          pump();
-          if (drainPromise) await drainPromise;
-        }
+      send: checkpoint => request({ type: "SE_RUN_CHECKPOINT", runId: id, ...checkpoint }),
+      onError(error) {
+        if (runId === id) serviceWarning("save", t("autosaveFailed", "Autosave failed. Keep this Slack tab open and download the result here if saving remains unavailable. $1", [error.message]));
       },
-    };
+    });
   }
 
   async function openMonitor(ownerId = runId) {
+    const button = $("#monitor");
+    if (button.getAttribute("aria-busy") === "true") return;
+    busy(button, true, t("openingProgress", "Opening progress…"));
     try {
       await request({ type: "SE_OPEN_MONITOR" });
       if (ownerId === runId) serviceWarning("monitor", "");
     } catch (error) {
       if (ownerId === runId) serviceWarning("monitor", t("monitorOpenFailed", "Could not open the progress tab. Collection can continue here. $1", [error.message]));
-    }
+    } finally { busy(button, false, "", t("openProgress", "Open progress")); }
   }
 
   function refreshContext() {
@@ -207,7 +216,13 @@
   }
 
   function focus(node) {
-    if (canFocus(node)) node.focus({ preventScroll: true });
+    if (!canFocus(node)) return;
+    node.focus({ preventScroll: true });
+    if (panel.contains(node)) {
+      const viewport = $("main").getBoundingClientRect();
+      const rect = node.getBoundingClientRect();
+      if (rect.top < viewport.top || rect.bottom > viewport.bottom) node.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    }
   }
 
   function show() {
@@ -251,6 +266,7 @@
     lastProgress = { ...event };
     if (!stopping && event.phase !== "done") {
       status(event.phase === "positioning" ? t("findingLatest", "Finding the latest messages…") : t("collectingMessages", "Collecting messages and replies…"));
+      detail(event.phase === "positioning" ? "" : event.detail);
     }
     const collected = Math.max(0, Number(event.collected || 0));
     const requested = Math.max(1, Number(event.requested || $("#count").value));
@@ -262,12 +278,7 @@
     setText($("#reopen"), t("exportCount", "Export: $1 / $2", [collected, requested]));
     if (event.warning) warning(t("partialTextWarning", "Some text could not be collected. Details will be included in the export."));
     if (checkpointQueue && event.phase !== "done") {
-      try {
-        const snapshot = collector?.getSnapshot?.();
-        if (snapshot) checkpointQueue.push({ dataset: snapshot, progress: lastProgress });
-      } catch (error) {
-        serviceWarning("save", t("autosavePrepareFailed", "Could not prepare an autosave. Keep this Slack tab open and download the result here. $1", [error.message]));
-      }
+      checkpointQueue.push();
     }
   }
 
@@ -407,17 +418,22 @@
   async function download() {
     if (!dataset) return;
     const button = $("#json");
-    if (button.getAttribute("aria-disabled") === "true") return;
-    button.setAttribute("aria-disabled", "true");
+    if (button.getAttribute("aria-busy") === "true") return;
+    const selectedDataset = dataset;
+    busy(button, true, t("requestingDownload", "Preparing download…"));
+    status(t("requestingDownload", "Preparing download…"));
     try {
-      const text = format.toJSON(dataset);
-      const result = await api.runtime.sendMessage({ type: "SE_DOWNLOAD", text, filename: format.filename(dataset, "json"), mime: "application/json" });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const text = format.toJSON(selectedDataset);
+      const result = await api.runtime.sendMessage({ type: "SE_DOWNLOAD", text, filename: format.filename(selectedDataset), mime: "application/json" });
       if (result?.ok === false || result?.error) throw new Error(result.error || t("downloadCouldNotStart", "The download could not be started."));
-      status(t("downloadRequested", "Export download requested."));
+      if (dataset === selectedDataset) status(t("downloadRequested", "Export download requested."));
     } catch (error) {
-      status(t("downloadFailedAvailable", "Download could not start. Your export is still available."));
-      warning(error?.message || String(error));
-    } finally { button.removeAttribute("aria-disabled"); }
+      if (dataset === selectedDataset) {
+        status(t("downloadFailedAvailable", "Download could not start. Your export is still available."));
+        warning(error?.message || String(error));
+      } else serviceWarning("download", t("downloadFailed", "Download failed. $1", [error?.message || String(error)]));
+    } finally { busy(button, false, "", t("downloadExport", "Download export")); }
   }
 
   shadow.addEventListener("focusin", (event) => {

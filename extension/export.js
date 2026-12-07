@@ -47,8 +47,27 @@
     return av.localeCompare(bv);
   }
 
-  function enrich(raw) {
+  function counts(raw) {
     if (!raw || !Array.isArray(raw.threads)) throw new Error(t("export_no_threads", "No collected threads are available to export."));
+    const result = {
+      requested_threads: raw.selection?.requested_count ?? null,
+      captured_threads: raw.threads.length,
+      captured_replies: 0,
+      complete_threads: 0,
+      partial_threads: 0,
+      unknown_threads: 0,
+    };
+    for (const thread of raw.threads) {
+      result.captured_replies += (thread.replies || []).length;
+      if (thread.completeness === "complete") result.complete_threads++;
+      else if (thread.completeness === "partial") result.partial_threads++;
+      else result.unknown_threads++;
+    }
+    return result;
+  }
+
+  function enrich(raw) {
+    const totals = counts(raw);
     const mode = resolveMode(raw.source?.channel_id, raw.selection?.mode);
     const threads = raw.threads.map((thread) => {
       const ordered = [...(thread.replies || [])].sort(compareTs);
@@ -69,23 +88,12 @@
       export_mode: mode,
       analysis_note: ANALYSIS_NOTE,
       mapping_note: MAPPING_NOTES[mode],
-      counts: {
-        requested_threads: raw.selection?.requested_count ?? null,
-        captured_threads: threads.length,
-        captured_replies: threads.reduce((n, t) => n + (t.replies || []).length, 0),
-        complete_threads: threads.filter((t) => t.completeness === "complete").length,
-        partial_threads: threads.filter((t) => t.completeness === "partial").length,
-        unknown_threads: threads.filter((t) => !["complete", "partial"].includes(t.completeness)).length,
-      },
+      counts: totals,
       threads,
     };
   }
 
-  function ready(data) {
-    return enrich(data);
-  }
-
-  function toJSON(data) { return `${JSON.stringify(ready(data), null, 2)}\n`; }
+  function toJSON(data) { return `${JSON.stringify(enrich(data), null, 2)}\n`; }
 
   function filename(data) {
     const source = String(data.source?.channel_name || data.source?.channel_id || "channel").replace(/^#/, "").replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 70) || "channel";
@@ -93,5 +101,5 @@
     return `slack-${source}-${data.threads?.length || 0}-threads-${stamp}.json`;
   }
 
-  globalThis.SlackExportFormat = Object.freeze({ resolveMode, enrich, toJSON, filename, runNote });
+  globalThis.SlackExportFormat = Object.freeze({ resolveMode, counts, enrich, toJSON, filename, runNote });
 })();

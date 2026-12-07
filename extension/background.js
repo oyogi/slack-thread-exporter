@@ -138,7 +138,7 @@ async function handleJobMessage(message, sender) {
   return serialized(async () => {
     if (message.type === "SE_GET_JOB") {
       const job = await reconcile(await readJob());
-      return { ok: true, job: job && saveError ? { ...job, error: saveError } : job };
+      return { ok: true, job: job && saveError ? { ...job, error: saveError } : job, retryable: Boolean(saveError) };
     }
     if (message.type === "SE_RUN_BEGIN") {
       if (!isSlackSender(sender)) throw new Error(t("background_start_in_slack", "Start collection from a Slack channel."));
@@ -217,7 +217,7 @@ browser.action.onClicked.addListener(async (tab) => {
       const answer = await browser.tabs.sendMessage(tab.id, { type: "SE_SHOW" });
       if (answer?.ok) return;
     } catch (_) { /* This tab has not had the extension injected yet. */ }
-    const results = await browser.scripting.executeScript({ target: { tabId: tab.id }, files: ["i18n.js", "dom.js", "export.js", "collector.js", "panel.js"] });
+    const results = await browser.scripting.executeScript({ target: { tabId: tab.id }, files: ["i18n.js", "dom.js", "export.js", "collector.js", "checkpoints.js", "panel.js"] });
     if (results.some((entry) => entry.error)) throw new Error(t("background_inject_failed", "Could not inject the exporter."));
   } catch (_) {
     await browser.action.setBadgeText({ tabId: tab.id, text: "!" });

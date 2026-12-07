@@ -10,7 +10,8 @@ override Firefox's locale service or the extension's native i18n API.
 Only an invented Slack fixture is served. An isolated proxy handles Slack
 locally and refuses every other destination; it never forwards Internet traffic.
 The OS file chooser is replaced by a test-only picker returning a temporary
-path. Firefox's extension download API and disk writes remain real.
+path after checking the pending-download feedback. Firefox's extension download
+API and disk writes remain real.
 """
 import argparse
 from datetime import datetime, timedelta, timezone
@@ -177,7 +178,7 @@ def install_picker(driver, downloads):
         displayDirectory: null, displaySpecialDirectory: '',
         open(callback) {
           window.__exporterTestPickerCalls.push({ filename: this.defaultString, mode: this.mode });
-          callback.done(Ci.nsIFilePicker.returnOK);
+          window.__exporterTestPickerPending = callback;
         },
         get file() {
           const file = Cc['@mozilla.org/file/local;1'].createInstance(Ci.nsIFile);
@@ -273,8 +274,22 @@ def assert_json_only(root):
 
 def download(driver, downloads):
     before = set(downloads.glob("*.json"))
-    driver.find_element(By.ID, "json").click()
+    button = driver.find_element(By.ID, "json")
+    idle_label = button.text
+    button.click()
+    wait_for(lambda: chrome(driver, "return Boolean(window.__exporterTestPickerPending);"))
+    try:
+        assert button.get_attribute("aria-busy") == "true"
+        assert button.get_attribute("aria-disabled") == "true"
+        assert button.text.strip() and button.text != idle_label
+    finally:
+        chrome(driver, """
+          window.__exporterTestPickerPending.done(Ci.nsIFilePicker.returnOK);
+          window.__exporterTestPickerPending = null;
+        """)
     file = wait_for(lambda: next(iter(set(downloads.glob("*.json")) - before), None))
+    wait_for(lambda: button.get_attribute("aria-busy") != "true")
+    assert button.text == idle_label
     return json.loads(file.read_text())
 
 
@@ -381,6 +396,9 @@ def main():
             monitor = enter_monitor(driver)
             wait_for(lambda: monitor_state(driver) == "running")
             assert_source_hidden(driver, source, monitor)
+            wait_for(lambda: driver.find_element(By.ID, "detail").is_displayed()
+                     and driver.find_element(By.ID, "detail").text.strip())
+            assert driver.find_element(By.ID, "detail").text != driver.find_element(By.ID, "status").text
             wait_for(lambda: monitor_state(driver) == "finished", timeout=75)
             summary = driver.find_element(By.ID, "summary").text
             assert summary == localized["summary"], summary
@@ -401,7 +419,7 @@ def main():
             assert data["counts"]["captured_replies"] == 4
             assert [item["parent"]["text"] for item in data["threads"]] == ["Question summary 3", "Question summary 4"]
             assert data["threads"][0]["question"]["text"].startswith("Structured question")
-            print("PASS: the single JSON control used real extension messages, Blob URLs and Firefox downloads.", flush=True)
+            print("PASS: the single JSON control showed busy feedback while the real Firefox download request awaited its picker.", flush=True)
 
             # Close the monitor, then reopen it from a non-Slack tab. No data is
             # obtained from page globals or mocked extension APIs.
@@ -482,6 +500,7 @@ def main():
                               "native_locale": native_locale, "panel_edges": "top=0; right=0; width=336",
                               "local_fixture_requests": len(fixture.served), "downloaded_files": 3,
                               "hidden_source": True, "reload_checkpoint_recovery": True,
+                              "progress_detail": True, "download_busy_feedback": True,
                               "native_file_picker": "test replacement; actual OS chooser not exercised",
                               "live_slack": False}), flush=True)
         except Exception:

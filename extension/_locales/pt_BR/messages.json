@@ -125,6 +125,9 @@
   "clearSavedFailed": {
     "message": "Não foi possível apagar a exportação salva. $1"
   },
+  "clearingSavedExport": {
+    "message": "Apagando exportação salva…"
+  },
   "collect": {
     "message": "Coletar"
   },
@@ -330,7 +333,7 @@
     "message": "Escolha de 1 a 1.000 mensagens e uma espera de 300 a 5.000 ms."
   },
   "jsonHint": {
-    "message": "Arquivo JSON para analisar com um LLM."
+    "message": "JSON com mensagens e respostas."
   },
   "keepSourceOpen": {
     "message": "Mantenha o Firefox e a aba do Slack abertos. Você pode usar outras abas."
@@ -378,13 +381,13 @@
     "message": "Mensagens + respostas"
   },
   "monitorEmptyHint": {
-    "message": "Abra um canal do Slack e clique em Coletar na extensão. Sua última exportação aparecerá aqui."
+    "message": "Abra um canal do Slack e escolha Coletar na extensão."
   },
   "monitorOpenFailed": {
     "message": "Não foi possível abrir a aba de andamento. A coleta pode continuar por aqui. $1"
   },
   "monitorPersistenceHint": {
-    "message": "A última exportação fica salva neste navegador até a próxima coleta ou até você apagá-la."
+    "message": "Salva localmente até a próxima coleta ou até você apagar."
   },
   "monitorReady": {
     "message": "Pronto para baixar."
@@ -422,6 +425,12 @@
   "openSlackTab": {
     "message": "Abrir aba do Slack"
   },
+  "openingProgress": {
+    "message": "Abrindo andamento…"
+  },
+  "openingSlackTab": {
+    "message": "Abrindo aba do Slack…"
+  },
   "otherRunActive": {
     "message": "Há uma coleta em andamento em outra aba do Slack. Clique em Ver andamento para acompanhar."
   },
@@ -429,7 +438,7 @@
     "message": "Pronto para baixar."
   },
   "panelRunHint": {
-    "message": "O Slack permanece aberto; o andamento abre em outra aba. A última exportação fica salva neste dispositivo até a próxima coleta ou até você apagá-la."
+    "message": "Mantenha o Slack aberto. O andamento abre em outra aba; a última exportação fica salva localmente."
   },
   "partialReady": {
     "message": "Exportação parcial pronta."
@@ -460,6 +469,9 @@
   },
   "requestUnconfirmed": {
     "message": "A extensão não confirmou a solicitação."
+  },
+  "requestingDownload": {
+    "message": "Preparando download…"
   },
   "savedCollectionEmpty": {
     "message": "A coleta salva terminou antes de obter mensagens."

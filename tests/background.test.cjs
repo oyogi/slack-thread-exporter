@@ -172,6 +172,7 @@ test("storage failure reports a useful error and does not overwrite the last dur
   assert.deepEqual(h.job(), previous);
   const read = await h.send({ type: "SE_GET_JOB" });
   assert.match(read.job.error, /could not be saved/);
+  assert.equal(read.retryable, true);
   h.state.saved.slackExportJob.startedAt = "2026-01-01T00:00:00.000Z";
   h.state.running = false;
   const recovered = await h.send({ type: "SE_GET_JOB" });
@@ -181,6 +182,7 @@ test("storage failure reports a useful error and does not overwrite the last dur
   h.state.failSave = false;
   assert.equal((await h.send({ type: "SE_RUN_END", runId, dataset: dataset("complete") }, slackSender)).ok, true);
   assert.equal(h.job().state, "finished");
+  assert.equal((await h.send({ type: "SE_GET_JOB" })).retryable, false);
 });
 
 test("toolbar opens one monitor outside Slack, and clear removes the persisted export", async () => {

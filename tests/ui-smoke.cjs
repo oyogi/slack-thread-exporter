@@ -114,6 +114,7 @@ async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { wid
             return config.failMonitor ? { ok: false, error: 'Synthetic tab-open failure.' } : { ok: true };
           }
           if (message.type === 'SE_DOWNLOAD') {
+            if (config.downloadDelayMs) await wait(config.downloadDelayMs);
             window.downloadMessages.push(copy(message));
             return { ok: true, download_id: window.downloadMessages.length };
           }
@@ -123,10 +124,16 @@ async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { wid
       },
     };
   }, { ...runtimeOptions, locale: activeLocale, catalog: catalogs[activeLocale], englishCatalog: catalogs.en });
-  for (const file of ['i18n.js', 'dom.js', 'export.js', 'collector.js', 'panel.js']) {
+  for (const file of ['i18n.js', 'dom.js', 'export.js', 'collector.js', 'checkpoints.js', 'panel.js']) {
     if (file === 'panel.js') await page.evaluate(() => {
       // Observe ordering without replacing the production collection behavior.
       const start = window.SlackExportCollector.prototype.start;
+      const report = window.SlackExportCollector.prototype.report;
+      window.progressReports = [];
+      window.SlackExportCollector.prototype.report = function (...args) {
+        window.progressReports.push({ phase: args[0], detail: args[1] });
+        return report.apply(this, args);
+      };
       window.SlackExportCollector.prototype.start = function (options) {
         window.collectorStarts.push({ ...options });
         window.runtimeEvents.push('collector-start');
@@ -208,7 +215,7 @@ async function collectAndDownload(panel, page, count = 1, keepPageFocus = false)
 }
 
 async function keyboardAndCollection(browser) {
-  const { page, panel, errors } = await createPage(browser);
+  const { page, panel, errors } = await createPage(browser, { runtimeOptions: { monitorDelayMs: 600, downloadDelayMs: 300 } });
   try {
     assert.match(await panel.locator('#source').innerText(), /fixture-questions/);
     assert.equal(await panel.locator('#count').inputValue(), '10');
@@ -261,6 +268,10 @@ async function keyboardAndCollection(browser) {
     assert.equal(await panel.locator('#count').isDisabled(), true);
     assert.equal(await panel.locator('#position').isVisible(), false, 'running state should keep configuration out of the way');
     await assertFocus(page, 'stop', 'starting with keyboard should focus Stop');
+    assert.equal(await panel.locator('#monitor').getAttribute('aria-busy'), 'true');
+    assert.equal(await panel.locator('#monitor').innerText(), appText('openingProgress'));
+    await panel.locator('#monitor').evaluate(button => { button.click(); button.click(); });
+    assert.equal(await page.evaluate(() => window.runtimeMessages.filter(message => message.type === 'SE_OPEN_MONITOR').length), 1, 'opening feedback must also prevent duplicate requests');
     await checkTargets(page, 'collecting');
     await page.screenshot({ path: path.join(artifacts, 'panel-collecting.png') });
     await page.keyboard.press('Escape');
@@ -269,9 +280,17 @@ async function keyboardAndCollection(browser) {
     await showFromToolbar(page);
     assert.equal(await panel.locator('.panel').isVisible(), true);
     await assertFocus(page, 'stop', 'toolbar reopen while running should restore Stop');
+    await page.waitForFunction(() => {
+      const root = document.querySelector('#slack-thread-exporter-panel').shadowRoot;
+      const latest = window.progressReports.at(-1);
+      return latest && ['opening', 'replies', 'scrolling'].includes(latest.phase) && !root.querySelector('#detail').hidden && root.querySelector('#detail').textContent === latest.detail;
+    }, undefined, { timeout: 10000 });
+    assert.equal(await panel.locator('#detail').getAttribute('aria-live'), null, 'phase detail must not introduce noisy live announcements');
+    await page.screenshot({ path: path.join(artifacts, 'panel-detail.png') });
     await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 30000 });
     assert.equal(await panel.locator('#summary').innerText(), appText('threadSummary', [2, 2, 4]));
     assert.equal(await panel.locator('#status').innerText(), appText('panelReady'));
+    assert.equal(await panel.locator('#detail').isVisible(), false, 'a finished export must not keep stale loading detail');
     assert.equal(await panel.locator('#warning').isVisible(), false);
     assert.equal(await panel.locator('#count').isDisabled(), false);
     await assertFocus(page, 'json', 'completion should move focused Stop to the first download');
@@ -280,6 +299,16 @@ async function keyboardAndCollection(browser) {
 
     await panel.locator('#json').focus();
     await page.keyboard.press('Enter');
+    assert.equal(await panel.locator('#json').getAttribute('aria-busy'), 'true');
+    assert.equal(await panel.locator('#json').innerText(), appText('requestingDownload'));
+    assert.equal(await panel.locator('#status').innerText(), appText('requestingDownload'));
+    await panel.locator('#json').evaluate(button => { button.click(); button.click(); });
+    await page.waitForFunction(() => window.downloadMessages.length === 1);
+    assert.equal(await page.evaluate(() => window.runtimeMessages.filter(message => message.type === 'SE_DOWNLOAD').length), 1, 'busy downloads must ignore duplicate activation');
+    assert.equal(await panel.locator('#json').getAttribute('aria-busy'), null);
+    assert.equal(await panel.locator('#json').innerText(), appText('downloadExport'));
+    await assertFocus(page, 'json', 'download feedback must keep keyboard focus');
+    await page.evaluate(() => { window.mockOptions.downloadDelayMs = 0; });
     const downloads = await page.evaluate(() => window.downloadMessages);
     assert.equal(downloads.length, 1);
     assert.equal(downloads[0].type, 'SE_DOWNLOAD');
@@ -319,7 +348,7 @@ async function keyboardAndCollection(browser) {
     assert.ok(stopped.threads.length >= 1 && stopped.threads.length < 5);
     await checkTargets(page, 'stopped');
     assert.deepEqual(errors, []);
-    report.scenarios.push('Known question channel: keyboard order, focus restoration, Escape scope, progress, minimize/reopen, complete exports, reinjection, and Stop retention');
+    report.scenarios.push('Known question channel: keyboard and Escape, phase detail without noisy announcements, immediate busy feedback, duplicate-action prevention, complete exports, and Stop retention');
   } finally { await page.close(); }
 }
 
@@ -352,11 +381,31 @@ async function channelModes(browser) {
   } finally { await unknown.page.close(); }
 }
 
+function luminance(color) {
+  const channels = color.match(/[\d.]+/g).slice(0, 3).map(Number).map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+}
+
+function contrast(a, b) {
+  const left = luminance(a), right = luminance(b);
+  return (Math.max(left, right) + 0.05) / (Math.min(left, right) + 0.05);
+}
+
 async function smallViewports(browser) {
   const { page, panel, errors } = await createPage(browser, { viewport: { width: 320, height: 640 }, channelId: 'CUNKNOWN123', channelCount: 2 });
   try {
     await setFastDelay(panel);
-    for (const height of [640, 400]) {
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: scheme === 'dark' ? 'reduce' : 'no-preference' });
+      const colors = await panel.locator('.panel').evaluate(element => {
+        const root = element.getRootNode();
+        return { background: getComputedStyle(element).backgroundColor, text: getComputedStyle(root.querySelector('h1')).color, muted: getComputedStyle(root.querySelector('#count-note')).color, transition: getComputedStyle(root.querySelector('#start')).transitionDuration };
+      });
+      assert.ok(contrast(colors.background, colors.text) >= 4.5, `${scheme}: text must retain readable contrast`);
+      assert.ok(contrast(colors.background, colors.muted) >= 4.5, `${scheme}: small hints must retain readable contrast`);
+      assert.ok(scheme === 'dark' ? luminance(colors.background) < 0.1 : luminance(colors.background) > 0.9, `${scheme}: browser theme preference should change the actual surface`);
+      if (scheme === 'dark') assert.ok(colors.transition.split(',').every(value => parseFloat(value) === 0), 'reduced motion must disable control transitions');
+      for (const height of [640, 400]) {
       await page.setViewportSize({ width: 320, height });
       for (const selector of ['#count', '#position', '#mode', '#delay', '#start']) {
         await panel.locator(selector).focus();
@@ -369,6 +418,7 @@ async function smallViewports(browser) {
             panel: { left: box.left, right: box.right, top: box.top, bottom: box.bottom },
             focused: { left: focused.left, right: focused.right, top: focused.top, bottom: focused.bottom },
             panelOverflow: panel.scrollWidth - panel.clientWidth,
+            contentOverflow: root.querySelector('main').scrollWidth - root.querySelector('main').clientWidth,
             pageOverflow: document.documentElement.scrollWidth - innerWidth,
           };
         });
@@ -377,13 +427,15 @@ async function smallViewports(browser) {
         assert.ok(layout.focused.left >= -1 && layout.focused.right <= 321, `${selector}: focused control must fit horizontally`);
         assert.ok(layout.focused.top >= -1 && layout.focused.bottom <= height + 1, `${selector}: focused control must scroll into view`);
         assert.ok(layout.panelOverflow <= 1, `${height}px view: panel must not scroll horizontally (${layout.panelOverflow}px overflow)`);
+        assert.ok(layout.contentOverflow <= 1, `${height}px view: scrollable content must not overflow horizontally`);
         assert.ok(layout.pageOverflow <= 1, `${height}px view: exporter must not add document overflow (${layout.pageOverflow}px overflow)`);
       }
-      await checkTargets(page, `320×${height}`);
-      await page.screenshot({ path: path.join(artifacts, `panel-320x${height}.png`) });
+      await checkTargets(page, `${scheme}-320×${height}`);
+      await page.screenshot({ path: path.join(artifacts, `panel-${scheme}-320x${height}.png`) });
+      }
     }
     assert.deepEqual(errors, []);
-    report.scenarios.push('320px narrow and 320×400 zoom-like viewport: focused controls remain reachable, targets remain 44px, no horizontal overflow');
+    report.scenarios.push('Light/dark and reduced motion at 320×640 and 320×400: readable contrast, focused controls reachable, 44px targets, no horizontal overflow');
   } finally { await page.close(); }
 }
 
@@ -399,7 +451,8 @@ async function persistenceAndRemoteStop(browser) {
       // Real collector snapshots, emitted quickly enough to exercise coalescing.
       for (let index = 0; index < 25; index++) window.activeCollector.report('replies', 'Collecting messages and replies…', { queue_probe: index });
     });
-    await page.waitForFunction(() => window.mockRuntime.checkpointCompleted.some(message => message.progress?.queue_probe === 24), undefined, { timeout: 5000 });
+    // Later real progress may supersede the probe before a throttled save.
+    await page.waitForFunction(() => window.mockRuntime.checkpointCompleted.length > 0, undefined, { timeout: 5000 });
     const trace = await page.evaluate(() => ({ events: window.runtimeEvents, starts: window.collectorStarts, max: window.mockRuntime.checkpointMax, probeCount: window.runtimeMessages.filter(message => message.progress?.queue_probe != null).length }));
     assert.ok(trace.events.indexOf('SE_RUN_BEGIN') < trace.events.indexOf('collector-start'));
     assert.ok(trace.events.indexOf('collector-start') < trace.events.indexOf('SE_OPEN_MONITOR'), 'collector must start before the monitor tab opens');
@@ -416,8 +469,8 @@ async function persistenceAndRemoteStop(browser) {
     const ending = messages.findIndex(message => message.type === 'SE_RUN_END');
     assert.ok(ending > 0);
     assert.ok(messages.slice(ending + 1).every(message => message.type !== 'SE_RUN_CHECKPOINT'), 'no checkpoint may overtake END');
-    assert.ok(messages.filter(message => message.type === 'SE_RUN_CHECKPOINT').every(message => message.progress.phase !== 'done'));
     assert.equal(messages[ending].dataset.threads.length, 2);
+    assert.equal(messages[ending].dataset.threads.reduce((sum, thread) => sum + thread.replies.length, 0), 4, 'END must carry the final replies even when intermediate snapshots coalesce');
     assert.equal(messages[ending].dataset.status, 'complete');
     assert.equal(await panel.locator('#monitor').isVisible(), true);
 
@@ -507,12 +560,75 @@ async function savedRecovery(browser) {
   report.scenarios.push('Saved finished/interrupted exports recover without execution; an active run in another tab is only linked to its monitor');
 }
 
+async function monitorAppearance(browser) {
+  const page = await browser.newPage({ viewport: { width: 1100, height: 850 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const snapshot = savedDataset();
+  snapshot.status = 'partial';
+  snapshot.selection.requested_count = 10;
+  const detail = appText('collector_reading_replies', [1, 10, 1, '/1']);
+  const job = { id: 'visual-run', tabId: 7, state: 'running', source: snapshot.source, options: { count: 10 }, dataset: snapshot, progress: { phase: 'replies', detail, collected: 1, requested: 10, replies: 1 }, updatedAt: '2026-12-07T12:00:00.000Z' };
+  try {
+    await page.route('https://exporter.example/**', route => {
+      const name = new URL(route.request().url()).pathname.replace(/^\//, '');
+      if (!['monitor.html', 'monitor.css', 'monitor.js', 'i18n.js', 'export.js'].includes(name)) return route.abort();
+      const type = name.endsWith('.css') ? 'text/css' : name.endsWith('.js') ? 'application/javascript' : 'text/html';
+      return route.fulfill({ contentType: type, body: fs.readFileSync(path.join(extension, name)) });
+    });
+    await page.addInitScript(({ catalog, english, locale, job }) => {
+      window.monitorJob = job;
+      window.monitorDownloads = [];
+      window.browser = {
+        i18n: { getUILanguage: () => locale === 'pt_BR' ? 'pt-BR' : 'en-US', getMessage: (key, values = []) => (catalog[key] || english[key])?.message.replace(/\$(\d+)/g, (match, index) => String(values[Number(index) - 1] ?? match)) || '' },
+        runtime: { sendMessage: async message => {
+          if (message.type === 'SE_GET_JOB') return { ok: true, job: window.monitorJob };
+          if (message.type === 'SE_DOWNLOAD') { await new Promise(resolve => setTimeout(resolve, 300)); window.monitorDownloads.push(message); return { ok: true }; }
+          return { ok: true };
+        } },
+        storage: { onChanged: { addListener() {} } },
+      };
+    }, { catalog: catalogs[activeLocale], english: catalogs.en, locale: activeLocale, job });
+    await page.goto('https://exporter.example/monitor.html');
+    await page.locator('#detail').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#detail').innerText(), detail);
+    assert.equal(await page.locator('#status').innerText(), appText('collectingMessages'));
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      for (const width of [1100, 320]) {
+        await page.setViewportSize({ width, height: width === 320 ? 640 : 850 });
+        const surface = await page.evaluate(() => ({ background: getComputedStyle(document.documentElement).backgroundColor, color: getComputedStyle(document.documentElement).color, detail: getComputedStyle(document.querySelector('#detail')).color, overflow: document.documentElement.scrollWidth - innerWidth }));
+        assert.ok(contrast(surface.background, surface.color) >= 4.5);
+        assert.ok(contrast(surface.background, surface.detail) >= 4.5);
+        assert.ok(surface.overflow <= 1, 'monitor must fit a narrow viewport without horizontal scrolling');
+        const controls = await page.locator('button:visible').evaluateAll(elements => elements.map(element => { const box = element.getBoundingClientRect(); return { id: element.id, width: box.width, height: box.height, transition: getComputedStyle(element).transitionDuration }; }));
+        assert.ok(controls.every(control => control.width >= 44 && control.height >= 44));
+        assert.ok(controls.every(control => control.transition.split(',').every(value => parseFloat(value) === 0)));
+        await page.screenshot({ path: path.join(artifacts, `monitor-${scheme}-${width}.png`), fullPage: true });
+      }
+    }
+    await page.locator('#json').focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#json').getAttribute('aria-busy'), 'true');
+    assert.equal(await page.locator('#json').innerText(), appText('requestingDownload'));
+    await page.locator('#json').evaluate(button => button.click());
+    await page.waitForFunction(() => window.monitorDownloads.length === 1);
+    assert.equal(await page.locator('#json').getAttribute('aria-busy'), 'false');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'json');
+    const exported = JSON.parse(await page.evaluate(() => window.monitorDownloads[0].text));
+    assert.equal(exported.status, 'partial');
+    assert.equal(exported.threads[0].parent.text, 'Saved summary');
+    assert.deepEqual(errors, []);
+    report.scenarios.push('Monitor light/dark, reduced motion and narrow layout: live phase detail, readable contrast, 44px actions, immediate download feedback and preserved partial JSON');
+  } finally { await page.close(); }
+}
+
 async function main() {
   fs.mkdirSync(artifactRoot, { recursive: true });
   const localeFilter = process.env.EXPORTER_UI_LANGUAGE;
   if (localeFilter && !['en', 'pt_BR'].includes(localeFilter)) throw new Error('EXPORTER_UI_LANGUAGE must be en or pt_BR.');
   const scenario = process.env.EXPORTER_UI_SCENARIO;
-  if (scenario && !['keyboard', 'modes', 'layout', 'persistence', 'recovery'].includes(scenario)) throw new Error('EXPORTER_UI_SCENARIO must be keyboard, modes, layout, persistence, or recovery.');
+  if (scenario && !['keyboard', 'modes', 'layout', 'persistence', 'recovery', 'monitor'].includes(scenario)) throw new Error('EXPORTER_UI_SCENARIO must be keyboard, modes, layout, persistence, recovery, or monitor.');
   const browser = await firefox.launch({ headless: true, ...(process.env.FIREFOX_PATH ? { executablePath: process.env.FIREFOX_PATH } : {}) });
   try {
     for (const locale of localeFilter ? [localeFilter] : ['en', 'pt_BR']) {
@@ -525,6 +641,7 @@ async function main() {
       if (!scenario || scenario === 'layout') await smallViewports(browser);
       if (!scenario || scenario === 'persistence') { await persistenceAndRemoteStop(browser); await persistenceFailures(browser); }
       if (!scenario || scenario === 'recovery') await savedRecovery(browser);
+      if (!scenario || scenario === 'monitor') await monitorAppearance(browser);
       for (let index = firstScenario; index < report.scenarios.length; index++) report.scenarios[index] = `[${locale}] ${report.scenarios[index]}`;
     }
     fs.writeFileSync(path.join(artifactRoot, 'ui-test-report.json'), JSON.stringify(report, null, 2));

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0
+
+- Shortened the Portuguese and English READMEs and moved technical reference material into DEVELOPMENT.md.
+- Refined the edge-aligned panel and progress page with automatic light/dark themes, a fixed panel header, readable contrast, and reduced-motion support.
+- Added live collection details and immediate, keyboard-friendly feedback for downloads, opening progress, and clearing saved results.
+- Coalesced progress events before snapshot creation, serialized checkpoint saves, and retained a final flush before collection finishes.
+- Reused lightweight monitor counts, paused polling in hidden or completed views, and protected against stale responses after Stop, Clear, or newer storage updates.
+- Expanded checkpoint, monitor, keyboard, theme, and native Firefox entry tests using invented data only.
+
 ## 1.3.0
 
 - Added automatic Brazilian Portuguese and English interface localization based on Firefox's language, without translating Slack message contents or changing JSON field names.

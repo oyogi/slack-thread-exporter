@@ -125,6 +125,9 @@
   "clearSavedFailed": {
     "message": "Could not clear the saved export. $1"
   },
+  "clearingSavedExport": {
+    "message": "Clearing saved export…"
+  },
   "collect": {
     "message": "Collect"
   },
@@ -330,7 +333,7 @@
     "message": "Choose 1–1,000 messages and a wait of 300–5,000 ms."
   },
   "jsonHint": {
-    "message": "JSON file, ready for an LLM."
+    "message": "JSON with messages and replies."
   },
   "keepSourceOpen": {
     "message": "Keep Firefox and the Slack tab open. You can use other tabs."
@@ -378,13 +381,13 @@
     "message": "Messages + replies"
   },
   "monitorEmptyHint": {
-    "message": "Open a Slack channel and choose Collect from the extension button. Your latest export will appear here."
+    "message": "Open a Slack channel, then choose Collect in the extension."
   },
   "monitorOpenFailed": {
     "message": "Could not open the progress tab. Collection can continue here. $1"
   },
   "monitorPersistenceHint": {
-    "message": "The latest export stays saved in this browser until the next collection or you clear it."
+    "message": "Saved locally until the next collection or Clear."
   },
   "monitorReady": {
     "message": "Ready to save."
@@ -422,6 +425,12 @@
   "openSlackTab": {
     "message": "Open Slack tab"
   },
+  "openingProgress": {
+    "message": "Opening progress…"
+  },
+  "openingSlackTab": {
+    "message": "Opening Slack tab…"
+  },
   "otherRunActive": {
     "message": "A collection is running in another Slack tab. Open progress to follow it."
   },
@@ -429,7 +438,7 @@
     "message": "Ready to download."
   },
   "panelRunHint": {
-    "message": "Slack stays open; progress opens in another tab. The last export is saved on this device until the next collection or Clear."
+    "message": "Keep Slack open. Progress opens in another tab; your last export stays saved locally."
   },
   "partialReady": {
     "message": "Partial export ready."
@@ -460,6 +469,9 @@
   },
   "requestUnconfirmed": {
     "message": "The extension did not confirm the request."
+  },
+  "requestingDownload": {
+    "message": "Preparing download…"
   },
   "savedCollectionEmpty": {
     "message": "The saved collection ended before messages were captured."
