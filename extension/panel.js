@@ -18,19 +18,20 @@
       *, *::before, *::after { box-sizing: border-box; }
       .panel, .reopen { font: 14px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--text); }
       .panel { display: flex; flex-direction: column; width: 336px; max-width: 100vw; max-height: 100vh; max-height: 100dvh; overflow: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: 0; }
-      header { flex: 0 0 auto; display: flex; align-items: flex-start; gap: 9px; padding: 12px 8px 11px 14px; border-bottom: 1px solid var(--border); }
+      header { flex: 0 0 auto; display: flex; align-items: flex-start; gap: 9px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--border); }
       .brand-icon { flex: 0 0 22px; width: 22px; height: 22px; margin-top: 2px; }
       .heading { min-width: 0; flex: 1; }
       h1 { margin: 0; font-size: 16px; line-height: 1.4; font-weight: 720; letter-spacing: -.2px; }
       .source, .hint { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
       .source { margin-top: 3px; font-weight: 550; }
       #mode-note { margin: 2px 0 0; }
-      main { flex: 1 1 auto; min-height: 0; padding: 14px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+      main { flex: 1 1 auto; min-height: 0; padding: 12px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
       fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
       .field-label, legend { display: block; margin: 0 0 6px; padding: 0; font-size: 12px; font-weight: 700; }
-      .setting { margin-top: 15px; }
+      .setting { margin-top: 12px; }
       input, button, summary { font: inherit; min-width: 44px; min-height: 44px; }
-      input[type="number"] { display: block; width: 100%; min-height: 52px; padding: 9px 12px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--surface); color: var(--text); font-size: 24px; font-weight: 550; font-variant-numeric: tabular-nums; }
+      input[type="number"] { display: block; width: 100%; min-height: 44px; padding: 8px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--surface); color: var(--text); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+      .count-controls { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; gap: 12px; }
       .hint { margin: 5px 0 0; line-height: 1.5; }
       button { padding: 10px 12px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--surface); color: var(--text); font-weight: 650; cursor: pointer; transition: background-color 130ms ease, border-color 130ms ease; }
       button:hover:enabled:not([aria-disabled="true"]), summary:hover { background: var(--hover); }
@@ -55,12 +56,12 @@
       summary::before { content: "›"; flex: 0 0 10px; font-size: 18px; line-height: 1; transition: transform 150ms ease; }
       details[open] summary::before { transform: rotate(90deg); }
       #delay-value { margin-left: auto; color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
-      #delay { display: block; width: 100%; height: 44px; padding: 0; margin: 0; background: transparent; accent-color: var(--accent); cursor: pointer; }
-      #delay::-moz-range-track { height: 4px; background: var(--track); border-radius: 3px; }
-      #delay::-moz-range-progress { height: 4px; background: var(--accent); border-radius: 3px; }
-      #delay::-moz-range-thumb { width: 18px; height: 18px; border: 2px solid var(--surface); border-radius: 50%; background: var(--accent); }
+      input[type="range"] { display: block; width: 100%; height: 44px; padding: 0; margin: 0; background: transparent; accent-color: var(--accent); cursor: pointer; }
+      input[type="range"]::-moz-range-track { height: 4px; background: var(--track); border-radius: 3px; }
+      input[type="range"]::-moz-range-progress { height: 4px; background: var(--accent); border-radius: 3px; }
+      input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border: 2px solid var(--surface); border-radius: 50%; background: var(--accent); }
       .delay-caption { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-      .actions { display: grid; gap: 8px; margin-top: 12px; }
+      .actions { display: grid; gap: 8px; margin-top: 8px; }
       .actions button, #json { width: 100%; }
       #statusbox { margin-bottom: 13px; }
       .status { white-space: pre-line; overflow-wrap: anywhere; font-size: 13px; font-weight: 650; }
@@ -73,7 +74,6 @@
       .downloads .hint { margin: 0; }
       #form:not([hidden]) { margin-top: 15px; }
       .panel[data-state="idle"] #form, .panel[data-state="empty"] #form { margin-top: 0; }
-      .run-note { margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--border); }
       #clear { margin-top: 8px; padding-left: 0; padding-right: 0; border-color: transparent; color: var(--muted); font-size: 12px; text-align: left; }
       #clear:hover { color: var(--text); }
       .reopen { padding: 10px 12px; background: var(--surface); border: 1px solid var(--control-border); border-radius: 0; }
@@ -86,17 +86,16 @@
       <main>
         <div id="statusbox" hidden><div id="status" class="status" role="status" aria-live="polite" aria-atomic="true"></div><p id="summary" class="summary" hidden></p><progress id="progress" value="0" max="10" hidden aria-label="Messages collected" data-i18n-aria-label="messagesCollected"></progress><p id="detail" class="detail" hidden></p><p id="export-source" class="hint" hidden></p><div id="warning" class="warning" hidden></div></div>
         <div class="actions" id="run-actions" hidden><button id="stop" class="primary" type="button" data-i18n="stopKeepPartial">Stop &amp; keep partial</button></div>
-        <div class="downloads" id="downloads" aria-label="Download export" data-i18n-aria-label="downloadExport" hidden><button type="button" class="primary" id="json" data-i18n="downloadExport">Download export</button><p class="hint" data-i18n="jsonHint">JSON with messages and replies.</p></div>
+        <div class="downloads" id="downloads" aria-label="Download export" data-i18n-aria-label="downloadExport" hidden><button type="button" class="primary" id="json" data-i18n="downloadExport">Download export</button></div>
         <form id="form">
           <fieldset id="settings">
-            <label class="field-label" for="count" data-i18n="messagesLabel">Messages</label><input id="count" name="count" type="number" inputmode="numeric" min="1" max="1000" step="1" value="10" aria-describedby="count-note" required><p class="hint" id="count-note" data-i18n="countHint">1–1,000 main messages. Replies included.</p>
-            <fieldset id="position" class="setting"><legend data-i18n="startFrom">Start from</legend><div class="segments" id="position-segments"><label class="segment" for="position-latest"><input type="radio" id="position-latest" name="position" value="latest" checked><span data-i18n="positionLatest">Latest</span></label><label class="segment" for="position-current"><input type="radio" id="position-current" name="position" value="current"><span data-i18n="positionCurrent">Current position</span></label></div><p class="hint" data-i18n="positionOlderHint">Continue toward older messages.</p></fieldset>
+            <label id="count-label" class="field-label" for="count" data-i18n="messagesLabel">Messages</label><div class="count-controls"><input id="count" name="count" type="number" inputmode="numeric" min="1" max="1000" step="1" value="10" required><input id="count-range" type="range" min="1" max="1000" step="1" value="10" aria-labelledby="count-label"></div>
+            <fieldset id="position" class="setting"><legend data-i18n="startFrom">Start from</legend><div class="segments" id="position-segments"><label class="segment" for="position-latest"><input type="radio" id="position-latest" name="position" value="latest" checked><span data-i18n="positionLatest">Latest</span></label><label class="segment" for="position-current"><input type="radio" id="position-current" name="position" value="current"><span data-i18n="positionCurrent">Current position</span></label></div></fieldset>
             <fieldset id="mode-field" class="setting" hidden><legend data-i18n="structureLabel">Structure</legend><div class="segments" id="mode-segments" style="--count: 3"><label class="segment" for="mode-threads"><input type="radio" id="mode-threads" name="mode" value="threads" checked><span data-i18n="structureThreads">Threads</span></label><label class="segment" for="mode-questions"><input type="radio" id="mode-questions" name="mode" value="questions"><span data-i18n="structureQuestions">Questions</span></label><label class="segment" for="mode-reviews"><input type="radio" id="mode-reviews" name="mode" value="reviews"><span data-i18n="structureReviews">Reviews</span></label></div></fieldset>
-            <details id="loading-options"><summary><span data-i18n="loadingDelay">Loading delay</span><span id="delay-value" aria-hidden="true">500 ms</span></summary><label class="field-label" for="delay" data-i18n="waitPerStep">Wait per step (ms)</label><input id="delay" type="range" min="300" max="5000" step="100" value="500"><div class="delay-caption" aria-hidden="true"><span>300 ms</span><span>5000 ms</span></div><p class="hint" data-i18n="slowSlackHint">Increase if Slack loads slowly.</p></details>
+            <details id="loading-options"><summary><span data-i18n="loadingDelay">Loading delay</span><span id="delay-value" aria-hidden="true">500 ms</span></summary><input id="delay" aria-label="Wait per step (ms)" data-i18n-aria-label="waitPerStep" type="range" min="300" max="5000" step="100" value="500"><div class="delay-caption" aria-hidden="true"><span>300 ms</span><span>5000 ms</span></div></details>
           </fieldset>
           <div class="actions"><button class="primary" id="start" type="submit" data-i18n="collect">Collect</button></div>
         </form>
-        <p class="hint run-note" data-i18n="panelRunHint">Keep this Slack tab open. Your latest export is saved only on this device.</p>
         <button id="clear" type="button" data-i18n="clearSavedExport" hidden>Clear saved export</button>
       </main>
     </section>
@@ -147,6 +146,10 @@
   function radio(name) { return shadow.querySelector(`input[name="${name}"]:checked`)?.value; }
   function selectRadio(name, value) { const node = shadow.querySelector(`input[name="${name}"][value="${value}"]`); if (node) node.checked = true; updateSegments(name); }
   function updateSegments(name) { const inputs = [...shadow.querySelectorAll(`input[name="${name}"]`)]; $(`#${name}-segments`).style.setProperty("--index", Math.max(0, inputs.findIndex(input => input.checked))); }
+  function syncCount() {
+    const count = Number($("#count").value);
+    if (Number.isInteger(count) && count >= 1 && count <= 1000) $("#count-range").value = String(count);
+  }
   function updateDelay() { const value = t("delayValue", "$1 ms", [$("#delay").value]); text("#delay-value", value); $("#delay").setAttribute("aria-valuetext", value); }
   function buttonState(selector, busy, label) { $(selector).setAttribute("aria-disabled", String(busy)); $(selector).setAttribute("aria-busy", String(busy)); text(selector, label); }
   function canFocus(node) { return node?.isConnected && !node.disabled && !node.matches?.(":disabled") && !node.closest("[hidden]") && node.getClientRects().length > 0; }
@@ -337,7 +340,7 @@
     try {
       const stored = api?.storage?.local?.get ? (await api.storage.local.get(preferenceKey))[preferenceKey] : null;
       const preferences = safePreferences(stored || {});
-      if (!preferencesTouched) { $("#count").value = String(preferences.count); selectRadio("position", preferences.position); selectRadio("mode", preferences.mode); $("#delay").value = String(preferences.delayMs); updateDelay(); }
+      if (!preferencesTouched) { $("#count").value = String(preferences.count); syncCount(); selectRadio("position", preferences.position); selectRadio("mode", preferences.mode); $("#delay").value = String(preferences.delayMs); updateDelay(); }
       if (autoload && !minimizedTouched && preferences.minimized) { panel.hidden = true; $("#reopen").hidden = false; }
     } catch (error) { warning("preferences", t("preferencesLoadFailed", "Saved settings are unavailable; the defaults are ready to use. $1", [error.message])); }
     render();
@@ -523,7 +526,9 @@
     preferencesTouched = true;
     updateSegments("position"); updateSegments("mode"); updateDelay();
     const input = event.target;
-    const field = input.id === "count" ? "count" : input.id === "delay" ? "delayMs" : ["position", "mode"].includes(input.name) ? input.name : null;
+    if (input.id === "count-range") $("#count").value = input.value;
+    else if (input.id === "count") syncCount();
+    const field = ["count", "count-range"].includes(input.id) ? "count" : input.id === "delay" ? "delayMs" : ["position", "mode"].includes(input.name) ? input.name : null;
     if (field) savePreferences({ [field]: ["count", "delayMs"].includes(field) ? Number(input.value) : input.value });
   }
   $("#settings").addEventListener("input", settingChanged);

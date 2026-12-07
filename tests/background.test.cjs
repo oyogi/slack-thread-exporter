@@ -503,7 +503,7 @@ test("missing delay defaults to 500ms and the manifest limits persistent access 
   assert.equal(result.ok, true);
   assert.equal(h.job().options.delayMs, 500);
   assert.equal(manifest.browser_specific_settings.gecko.id, addonId);
-  assert.equal(manifest.version, "1.5.2");
+  assert.equal(manifest.version, "1.5.3");
   assert.equal(manifest.browser_specific_settings.gecko_android, undefined);
   assert.equal(manifest.incognito, "not_allowed");
   assert.deepEqual(manifest.host_permissions, ["https://app.slack.com/*"]);

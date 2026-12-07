@@ -165,7 +165,7 @@ async function waitStatus(page, text) { await page.waitForFunction(value => docu
 async function download(page, panel) { const count = await page.evaluate(() => window.downloadMessages.length); await panel.locator('#json').click(); await page.waitForFunction(before => window.downloadMessages.length > before, count); return JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text)); }
 async function start(panel, count = 1) { await panel.locator('#count').fill(String(count)); await setFastDelay(panel); await panel.locator('#start').click(); }
 async function checkTargets(page, scenario) {
-  const measurements = await page.evaluate(() => { const root = document.querySelector('#slack-thread-exporter-panel').shadowRoot; return [...root.querySelectorAll('button,input,summary')].filter(node => node.getClientRects().length).map(node => { const rect = node.getBoundingClientRect(); const label = root.querySelector(`label[for="${node.id}"]`); return { id: node.id || node.tagName.toLowerCase(), width: rect.width, height: rect.height, name: node.getAttribute('aria-label') || label?.textContent.trim() || node.textContent.trim() }; }); });
+  const measurements = await page.evaluate(() => { const root = document.querySelector('#slack-thread-exporter-panel').shadowRoot; return [...root.querySelectorAll('button,input,summary')].filter(node => node.getClientRects().length).map(node => { const rect = node.getBoundingClientRect(); const label = root.querySelector(`label[for="${node.id}"]`); return { id: node.id || node.tagName.toLowerCase(), width: rect.width, height: rect.height, name: node.getAttribute('aria-label') || root.getElementById(node.getAttribute('aria-labelledby'))?.textContent.trim() || label?.textContent.trim() || node.textContent.trim() }; }); });
   for (const control of measurements) { assert.ok(control.width >= 44 && control.height >= 44, `${scenario}: ${control.id} target is ${control.width}×${control.height}`); assert.ok(control.name, `${control.id} needs a label`); }
   report.measurements.push({ scenario, measurements });
 }
@@ -174,6 +174,7 @@ async function keyboardAndCollection(browser) {
   const { page, panel, errors } = await createPage(browser, { runtimeOptions: { downloadDelayMs: 300, clearDelayMs: 300 } });
   try {
     assert.equal(await panel.locator('#count').inputValue(), '10');
+    assert.equal(await panel.locator('#count-range').inputValue(), '10');
     assert.equal(await panel.locator('#delay').inputValue(), '500');
     assert.equal(await panel.locator('#position-latest').isChecked(), true);
     assert.equal(await panel.locator('#mode-field').isVisible(), false);
@@ -186,6 +187,13 @@ async function keyboardAndCollection(browser) {
     await assertFocus(page, 'count');
     await checkTargets(page, 'initial');
     await page.screenshot({ path: path.join(artifacts, 'panel-initial.png') });
+    await page.keyboard.press('Tab'); await assertFocus(page, 'count-range');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await panel.locator('#count').inputValue(), '11');
+    await page.keyboard.press('Home');
+    assert.equal(await panel.locator('#count').inputValue(), '1');
+    await page.keyboard.press('End');
+    assert.equal(await panel.locator('#count').inputValue(), '1000');
     await page.keyboard.press('Tab'); await assertFocus(page, 'position-latest');
     await page.keyboard.press('ArrowRight'); assert.equal(await panel.locator('#position-current').isChecked(), true);
     assert.equal(await panel.locator('#position-segments').evaluate(node => node.style.getPropertyValue('--index')), '1');
@@ -201,7 +209,7 @@ async function keyboardAndCollection(browser) {
     await panel.locator('#reopen').focus(); await page.keyboard.press('Enter'); await assertFocus(page, 'start');
     await page.locator('#outside-focus-target').focus(); await page.keyboard.press('Escape');
     assert.equal(await panel.locator('.panel').isVisible(), true);
-    await panel.locator('#count').fill('2'); await panel.locator('#start').focus(); await page.keyboard.press('Enter');
+    await panel.locator('#count').fill('2'); assert.equal(await panel.locator('#count-range').inputValue(), '2'); await panel.locator('#start').focus(); await page.keyboard.press('Enter');
     await assertFocus(page, 'stop'); assert.equal(await panel.locator('#form').isVisible(), false);
     await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 15000 });
     assert.equal(await panel.locator('#stop').isVisible(), true, 'partial download appears while the collector is active');
@@ -259,6 +267,7 @@ async function modesAndPreferences(browser) {
   let saved;
   try {
     assert.equal(await unknown.panel.locator('#count').inputValue(), '7');
+    assert.equal(await unknown.panel.locator('#count-range').inputValue(), '7');
     assert.equal(await unknown.panel.locator('#position-current').isChecked(), true);
     assert.equal(await unknown.panel.locator('#delay').inputValue(), '700');
     await unknown.panel.locator('#mode-threads').focus(); await unknown.page.keyboard.press('ArrowRight');
@@ -278,6 +287,7 @@ async function modesAndPreferences(browser) {
     assert.equal(await restored.panel.locator('#reopen').isVisible(), true);
     await show(restored.page);
     assert.equal(await restored.panel.locator('#count').inputValue(), '1');
+    assert.equal(await restored.panel.locator('#count-range').inputValue(), '1');
     assert.equal(await restored.panel.locator('#mode-questions').isChecked(), true);
     await checkTargets(restored.page, 'restored-preferences');
     assert.deepEqual(restored.errors, []);
@@ -517,13 +527,13 @@ async function layout(browser) {
     await setFastDelay(panel);
     for (const theme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme: theme, reducedMotion: theme === 'dark' ? 'reduce' : 'no-preference' });
-      const colors = await panel.locator('.panel').evaluate(node => { const root = node.getRootNode(); return { background: getComputedStyle(node).backgroundColor, text: getComputedStyle(root.querySelector('h1')).color, muted: getComputedStyle(root.querySelector('#count-note')).color, transition: getComputedStyle(root.querySelector('#position-segments'), '::before').transitionDuration }; });
+      const colors = await panel.locator('.panel').evaluate(node => { const root = node.getRootNode(); return { background: getComputedStyle(node).backgroundColor, text: getComputedStyle(root.querySelector('h1')).color, muted: getComputedStyle(root.querySelector('#source')).color, transition: getComputedStyle(root.querySelector('#position-segments'), '::before').transitionDuration }; });
       assert.ok(contrast(colors.background, colors.text) >= 4.5); assert.ok(contrast(colors.background, colors.muted) >= 4.5);
       assert.ok(theme === 'dark' ? luminance(colors.background) < .1 : luminance(colors.background) > .9);
       if (theme === 'dark') assert.ok(colors.transition.split(',').every(value => parseFloat(value) === 0));
       for (const height of [640, 400]) {
         await page.setViewportSize({ width: 320, height });
-        for (const selector of ['#count', '#position-current', '#mode-reviews', '#delay', '#start']) {
+        for (const selector of ['#count', '#count-range', '#position-current', '#mode-reviews', '#delay', '#start']) {
           await panel.locator(selector).focus();
           const rect = await panel.locator(selector).evaluate(node => { const root = node.getRootNode(); const panel = root.querySelector('.panel').getBoundingClientRect(); const box = node.getBoundingClientRect(); const main = root.querySelector('main'); return { top: panel.top, right: panel.right, bottom: panel.bottom, inputTop: box.top, inputBottom: box.bottom, overflow: main.scrollWidth - main.clientWidth, pageOverflow: document.documentElement.scrollWidth - innerWidth }; });
           assert.equal(rect.top, 0); assert.ok(rect.right <= 321 && rect.bottom <= height + 1); assert.ok(rect.inputTop >= -1 && rect.inputBottom <= height + 1); assert.ok(rect.overflow <= 1 && rect.pageOverflow <= 1);

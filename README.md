@@ -1,4 +1,4 @@
-# Slack Thread Exporter — 1.5.2
+# Slack Thread Exporter — 1.5.3
 
 [English](README.en.md)
 

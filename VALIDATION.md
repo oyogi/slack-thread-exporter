@@ -1,6 +1,13 @@
-# Validation — 1.5.2
+# Validation — 1.5.3
 
 Validated on 2026-12-07. All fixtures, message text, exports, and screenshots are invented. No authenticated Slack workspace, private HTML, credentials, or real exports were used or packaged.
+
+## Additional checks in 1.5.3
+
+- 56 non-browser regression tests passed.
+- Local Chromium tests with invented Slack messages verified count slider synchronization, exact numeric input, saved preferences, light/dark layout, and channel switching.
+- The Firefox-only UI suite, toolbar entry test, and Mozilla lint were not rerun because Firefox and Node development dependencies were unavailable. Earlier results below are historical.
+- Publishing screenshots are from the earlier UI and should be refreshed before AMO submission.
 
 ## Additional checks in 1.5.2
 

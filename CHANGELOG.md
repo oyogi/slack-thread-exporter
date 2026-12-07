@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.3
+
+- Add a synchronized message-count slider and numeric input, with keyboard support and saved preferences.
+- Compact the panel and remove redundant help text while retaining progress, warnings, and partial exports.
+
 ## 1.5.2
 
 - Detect Slack channel switches made with `history.pushState()` without reopening the add-on or reloading the tab.
