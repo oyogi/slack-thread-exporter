@@ -107,6 +107,172 @@ test('rich text retains paragraphs, code, localized emoji, mentions, and links w
   assert.doesNotMatch(result, /Open Task/);
 });
 
+test('regression: latest selection fails explicitly instead of skipping a loading newest message', { timeout: 15000 }, async t => {
+  const page = await fixturePage({ channelCount: 3, replyCount: 1, staticChannel: true });
+  t.after(() => page.close());
+  const result = await page.evaluate(async () => {
+    document.querySelector('.p-message_pane [data-msg-ts="1796000200.100000"]').setAttribute('data-qa-placeholder', 'true');
+    const actualNow = Date.now;
+    let elapsed = 0;
+    Date.now = () => actualNow() + elapsed;
+    const collector = new SlackExportCollector({ onProgress(event) {
+      // Exercise the bounded-loading failure without spending a wall-clock
+      // timeout on a deliberately permanent placeholder.
+      if (event.phase === 'loading') elapsed += 60000;
+    } });
+    try { return await collector.start({ count: 2, position: 'latest', delayMs: 300 }); }
+    finally { Date.now = actualNow; }
+  });
+  assert.equal(result.status, 'error');
+  assert.equal(result.stop_reason, 'collection_error');
+  assert.equal(result.threads.length, 0, 'older messages must not be substituted for the latest requested messages');
+  assert.equal(result.selection.anchor_ts, undefined, 'an unconfirmed latest anchor must not be invented');
+  assert.match(result.warnings.join(' '), /still loading|finish loading/i);
+});
+
+test('regression: latest selection waits for the newest placeholder to become a real message', { timeout: 20000 }, async t => {
+  const page = await fixturePage({ channelCount: 3, replyCount: 1, staticChannel: true });
+  t.after(() => page.close());
+  const result = await page.evaluate(async () => {
+    const newest = document.querySelector('.p-message_pane [data-msg-ts="1796000200.100000"]');
+    newest.setAttribute('data-qa-placeholder', 'true');
+    setTimeout(() => newest.setAttribute('data-qa-placeholder', 'false'), 3000);
+    return new SlackExportCollector().start({ count: 2, position: 'latest', delayMs: 300 });
+  });
+  assert.equal(result.status, 'complete');
+  assert.equal(result.selection.anchor_ts, '1796000200.100000');
+  assert.deepEqual(result.threads.map(thread => thread.parent.text), ['Question summary 1', 'Question summary 2']);
+});
+
+test('regression: a loading gap discovered later preserves captured threads as an explicit partial result', { timeout: 15000 }, async t => {
+  const page = await fixturePage({ channelCount: 3, replyCount: 1, staticChannel: true });
+  t.after(() => page.close());
+  const result = await page.evaluate(async () => {
+    const actualNow = Date.now;
+    let elapsed = 0;
+    let loading = false;
+    Date.now = () => actualNow() + elapsed;
+    const collector = new SlackExportCollector({ onProgress(event) {
+      if (event.phase === 'replies' && !loading) {
+        loading = true;
+        const markPending = () => document.querySelector('.p-message_pane [data-msg-ts="1796000100.100000"]')?.setAttribute('data-qa-placeholder', 'true');
+        // Keep the simulated load unresolved across virtual-list rerenders.
+        new MutationObserver(markPending).observe(fixture.channelScroller, { childList: true, subtree: true });
+        markPending();
+      }
+      if (event.phase === 'loading') elapsed += 60000;
+    } });
+    try { return await collector.start({ count: 3, position: 'current', delayMs: 300 }); }
+    finally { Date.now = actualNow; }
+  });
+  assert.equal(result.status, 'partial');
+  assert.equal(result.stop_reason, 'collection_error');
+  assert.deepEqual(result.threads.map(thread => thread.parent.text), ['Question summary 2']);
+  assert.equal(result.threads[0].replies.length, 1);
+  assert.equal(result.threads[0].completeness, 'complete');
+  assert.match(result.warnings.join(' '), /still loading|finish loading/i);
+});
+
+test('regression: later complete observations preserve shorter edits to the parent and its reply', { timeout: 15000 }, async t => {
+  const page = await fixturePage({ channelCount: 1, replyCount: 1, staticThreads: true });
+  t.after(() => page.close());
+  const result = await page.evaluate(async () => {
+    let edited = false;
+    const collector = new SlackExportCollector({ onProgress(event) {
+      if (event.phase !== 'replies' || edited) return;
+      edited = true;
+      const panel = document.querySelector('[data-qa="threads_flexpane"]');
+      for (const [ts, text] of [['1796000000.100000', 'Short parent'], ['1796000001.200001', 'Corrected']]) {
+        const row = panel.querySelector(`[data-msg-ts="${ts}"]`);
+        row.querySelector('[data-qa="message-text"]').textContent = text;
+        const badge = document.createElement('span');
+        badge.setAttribute('data-qa', 'message_edited');
+        row.append(badge);
+      }
+    } });
+    return collector.start({ count: 1, position: 'current', delayMs: 300 });
+  });
+  assert.equal(result.status, 'complete');
+  assert.equal(result.threads[0].parent.text, 'Short parent');
+  assert.equal(result.threads[0].parent.edited, true);
+  assert.equal(result.threads[0].replies[0].text, 'Corrected');
+  assert.equal(result.threads[0].replies[0].edited, true);
+});
+
+test('regression: a later explicit preview does not replace already captured complete text', { timeout: 15000 }, async t => {
+  const page = await fixturePage({ channelCount: 1, replyCount: 1, staticThreads: true });
+  t.after(() => page.close());
+  const result = await page.evaluate(async () => {
+    let collapsed = false;
+    const collector = new SlackExportCollector({ onProgress(event) {
+      if (event.phase !== 'replies' || collapsed) return;
+      collapsed = true;
+      const row = document.querySelector('[data-qa="threads_flexpane"] [data-msg-ts="1796000001.200001"]');
+      row.querySelector('[data-qa="message-text"]').textContent = 'Preview';
+      const expand = document.createElement('button');
+      expand.setAttribute('data-qa', 'message_expand');
+      expand.setAttribute('aria-expanded', 'false');
+      expand.disabled = true;
+      row.append(expand);
+    } });
+    return collector.start({ count: 1, position: 'current', delayMs: 300 });
+  });
+  assert.equal(result.threads[0].replies[0].text, 'Structured question 0: how should this behave?');
+  assert.equal(result.threads[0].replies[0].truncated, false);
+});
+
+test('regression: an expanded toggle is not clicked again or exported as collapsed text', { timeout: 15000 }, async t => {
+  const page = await fixturePage({ channelCount: 1, replyCount: 1, staticThreads: true, preopenIndex: 0 });
+  t.after(() => page.close());
+  const { result, clicks } = await page.evaluate(async () => {
+    const row = document.querySelector('[data-qa="threads_flexpane"] [data-msg-ts="1796000001.200001"]');
+    const body = row.querySelector('[data-qa="message-text"]');
+    body.textContent = 'Short preview';
+    const toggle = document.createElement('button');
+    toggle.setAttribute('data-qa', 'message_expand');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.textContent = 'Show more';
+    let clicks = 0;
+    toggle.addEventListener('click', () => {
+      clicks++;
+      const expanded = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.textContent = expanded ? 'Show less' : 'Show more';
+      body.textContent = expanded ? 'The full question and all its essential details.' : 'Short preview';
+    });
+    row.append(toggle);
+    const result = await new SlackExportCollector().start({ count: 1, position: 'current', delayMs: 300 });
+    return { result, clicks };
+  });
+  assert.equal(clicks, 1);
+  assert.equal(result.status, 'complete');
+  assert.equal(result.threads[0].replies[0].text, 'The full question and all its essential details.');
+  assert.equal(result.threads[0].replies[0].truncated, false);
+});
+
+test('regression: a later mismatched row retains earlier verified replies from the same capture pass', { timeout: 20000 }, async t => {
+  for (const mismatch of ['channel', 'thread']) {
+    const page = await fixturePage({ channelCount: 1, replyCount: 2, staticThreads: true, preopenIndex: 0 });
+    t.after(() => page.close());
+    await page.evaluate(kind => {
+      const row = document.querySelector('[data-qa="threads_flexpane"] [data-msg-ts="1796000002.200002"]');
+      if (kind === 'channel') row.setAttribute('data-msg-channel-id', 'COTHERCHANNEL');
+      else {
+        const stamp = row.querySelector('a.c-timestamp');
+        const url = new URL(stamp.href);
+        url.searchParams.set('thread_ts', '1796000999.100000');
+        stamp.href = url.href;
+      }
+    }, mismatch);
+    const result = await collect(page, { count: 1, position: 'current' });
+    assert.equal(result.status, 'partial');
+    assert.equal(result.threads[0].completeness, 'partial');
+    assert.equal(result.threads[0].replies.length, 1, `the accepted reply was lost after a ${mismatch} mismatch`);
+    assert.equal(result.threads[0].replies[0].ts, '1796000001.200001');
+    assert.match(result.threads[0].warnings.join(' '), mismatch === 'channel' ? /different channel/i : /different thread/i);
+  }
+});
+
 test('latest N includes every reply and collects older channel windows without duplicates', { timeout: 65000 }, async t => {
   const page = await fixturePage({ channelCount: 10, replyCount: 2, initialIndex: 1 });
   t.after(() => page.close());

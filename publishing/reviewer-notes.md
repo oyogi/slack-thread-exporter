@@ -1,4 +1,4 @@
-# Notes for AMO reviewers — 1.5.0
+# Notes for AMO reviewers — 1.5.1
 
 ## Purpose and access
 
@@ -55,4 +55,4 @@ npm run build
 
 `tests/entry-smoke.py` additionally installs the production extension in standard desktop Firefox and clicks its real toolbar button. Its isolated proxy serves only invented Slack fixtures and blocks external traffic. The test generates temporary localhost TLS material and a temporary Firefox profile; neither is part of the add-on. Only the OS file chooser is replaced; Blob creation, the download API, and disk writes are real. See DEVELOPMENT.md and VALIDATION.md for commands and limitations.
 
-This is a new add-on identity, `slack-thread-exporter@oyogi`. Prior temporary builds used `slack-thread-exporter@yogi.local`; those are separate installations with separate storage. The release has not been claimed as signed or published before AMO confirms it.
+The add-on identity is `slack-thread-exporter@oyogi`, unchanged since 1.5.0. Earlier temporary builds used `slack-thread-exporter@yogi.local`; those are separate installations with separate storage. The release has not been claimed as signed or published before AMO confirms it.

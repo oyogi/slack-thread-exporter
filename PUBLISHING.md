@@ -1,6 +1,6 @@
 # Publicar no Firefox Add-ons (AMO)
 
-O pacote 1.5.0 está preparado para submissão. **Este repositório não comprova publicação, assinatura ou aprovação da Mozilla.** O upload precisa ser feito pela conta Mozilla do mantenedor. O GitHub continua separado da extensão.
+O pacote 1.5.1 está preparado para submissão. **Este repositório não comprova publicação, assinatura ou aprovação da Mozilla.** O upload precisa ser feito pela conta Mozilla do mantenedor. O GitHub continua separado da extensão.
 
 ## Pacotes
 
@@ -8,9 +8,9 @@ Execute `npm run build` depois de revisar e adicionar os arquivos ao Git:
 
 | Arquivo em `dist/` | Uso |
 | --- | --- |
-| `slack-thread-exporter-firefox-v1.5.0.zip` | Upload em **Submit a New Add-on**; contém o manifesto na raiz, arquivos de execução e licença. |
-| `slack-thread-exporter-source-v1.5.0.zip` | Fonte legível, testes, documentação e instruções de reprodução. |
-| `slack-thread-exporter-amo-v1.5.0.zip` | Kit de submissão: os dois ZIPs acima, textos da página, privacidade, notas e imagens. Não envie o kit inteiro como extensão. |
+| `slack-thread-exporter-firefox-v1.5.1.zip` | Upload em **Submit a New Add-on**; contém o manifesto na raiz, arquivos de execução e licença. |
+| `slack-thread-exporter-source-v1.5.1.zip` | Fonte legível, testes, documentação e instruções de reprodução. |
+| `slack-thread-exporter-amo-v1.5.1.zip` | Kit de submissão: os dois ZIPs acima, textos da página, privacidade, notas e imagens. Não envie o kit inteiro como extensão. |
 
 O JavaScript é entregue como fonte legível, sem compilação, minificação ou dependências de execução. O empacotamento só comprime os arquivos revisados. O ZIP usa metadados estáveis; os mesmos arquivos produzem os mesmos bytes com a mesma versão do Python/zlib.
 
@@ -18,17 +18,17 @@ O JavaScript é entregue como fonte legível, sem compilação, minificação ou
 
 - ID: `slack-thread-exporter@oyogi`.
 - Nome: **Slack Thread Exporter**.
-- Versão: **1.5.0**; Firefox **desktop 140+**.
+- Versão: **1.5.1**; Firefox **desktop 140+**.
 - Licença: **MIT**; idiomas: inglês e português do Brasil.
 - Página e suporte: [repositório](https://github.com/oyogi/slack-thread-exporter) e [issues](https://github.com/oyogi/slack-thread-exporter/issues).
 
-O ID mudou em relação às instalações temporárias antigas (`slack-thread-exporter@yogi.local`). O Firefox considera o novo ID uma extensão diferente, com armazenamento separado. Baixe qualquer exportação antiga que queira manter, remova a versão antiga e recarregue o Slack antes de instalar a nova. Depois de registrar o ID na Mozilla, mantenha-o nas próximas versões. A disponibilidade do ID e do endereço da página só é confirmada pelo AMO.
+O ID mudou na versão **1.5.0** em relação às instalações temporárias antigas (`slack-thread-exporter@yogi.local`); a **1.5.1 mantém o mesmo ID da 1.5.0**. Ao migrar do ID antigo, o Firefox considera o novo ID uma extensão diferente, com armazenamento separado: baixe qualquer exportação antiga que queira manter, remova a instalação com o ID antigo e recarregue o Slack antes de instalar a nova. Depois de registrar o ID na Mozilla, mantenha-o nas próximas versões. A disponibilidade do ID e do endereço da página só é confirmada pelo AMO.
 
 ## Enviar
 
 1. Confira [VALIDATION.md](VALIDATION.md) e faça uma coleta curta em um canal de teste do Slack autenticado. A automação deste projeto usa somente dados fictícios; não certifica o DOM atual de um workspace real.
 2. Entre no [Developer Hub da Mozilla](https://addons.mozilla.org/developers/), leia os termos e escolha **Submit a New Add-on → On this site**.
-3. Envie **`slack-thread-exporter-firefox-v1.5.0.zip`**. Selecione Firefox de desktop. Android não é declarado nesta versão.
+3. Envie **`slack-thread-exporter-firefox-v1.5.1.zip`**. Selecione Firefox de desktop. Android não é declarado nesta versão.
 4. Revise o resultado do validador do AMO. O resultado local de `web-ext lint` não substitui a validação e revisão da Mozilla.
 5. Preencha a página usando [inglês](publishing/listing.en.md) e [português](publishing/listing.pt-BR.md). Os resumos ficam abaixo de 250 caracteres. Categoria sugerida: **Other / Outros**, se disponível na lista atual.
 6. Use a licença MIT, a [política de privacidade](PRIVACY.md) e as [notas para revisores](publishing/reviewer-notes.md). Não invente e-mail, conta de teste ou credenciais: use os dados reais do perfil do mantenedor quando o formulário pedir.

@@ -19,7 +19,7 @@ npm run build
 
 ### Actual Firefox entry point
 
-`test:entry` requires standard desktop Firefox on `PATH`, or selected by `FIREFOX_PATH`. It installs the production add-on in a disposable profile, clicks its real toolbar action, collects from a hidden Slack fixture tab, and saves files through the production download API. The OS file chooser is replaced by a test picker; disk writes remain real. An isolated local proxy serves invented Slack content and refuses external traffic.
+`test:entry` requires standard desktop Firefox on `PATH`, or selected by `FIREFOX_PATH`. It installs the production add-on in a disposable profile, clicks its real toolbar action, collects from a hidden Slack fixture tab, and saves files through the production download API. It also checks settings across two Slack tabs and reloads without mocking extension storage. The OS file chooser is replaced by a test picker; disk writes remain real. An isolated local proxy serves invented Slack content and refuses external traffic.
 
 The test expects `en-US` by default. `--locale` verifies the installed Firefox's real language; it does not change or emulate it:
 
@@ -34,7 +34,7 @@ Playwright's patched Firefox changes background-tab visibility, so the entry tes
 
 | Path | Responsibility |
 | --- | --- |
-| `extension/background.js` | Firefox action, checkpoint ownership, progress coordination, downloads. |
+| `extension/background.js` | Firefox action, checkpoint ownership, serialized preference updates, progress coordination, downloads. |
 | `extension/bootstrap.js` | Restore an activated panel on Slack client pages without starting collection. |
 | `extension/dom.js` | Slack selectors and rich-text extraction. |
 | `extension/collector.js` | Parent selection, thread identity, scrolling, cancellation. |
@@ -46,6 +46,8 @@ Playwright's patched Firefox changes background-tab visibility, so the entry tes
 | `tests/`, `scripts/` | Invented fixtures, regression checks, examples, packaging. |
 
 The manifest requests `scripting`, `downloads`, `storage`, and site access only to `https://app.slack.com/*`. The first toolbar action enables panel restoration on Slack client pages. The persistent site permission lets the panel return after full document navigation, when Firefox revokes `activeTab`. Loading the panel never starts collection. Private browsing is disabled. Extension pages disable outgoing connections through their content security policy.
+
+Settings are saved as validated field patches through `SE_SAVE_PREFERENCES`. The background reads, merges, and writes each patch under its shared mutation queue. Opening or minimizing an existing panel changes only `minimized`, preserving newer settings from another tab. Late preference reads cannot hide a panel the user has started using or replace options they have edited.
 
 ## JSON contract
 
@@ -71,6 +73,8 @@ Progress updates are combined before copying the dataset, with at most one save 
 Changing the source channel, closing, reloading, or discarding Slack interrupts collection. The panel can recover the last saved checkpoint, labeled interrupted/partial; collection does not restart automatically. A detached panel host is reattached without stealing focus or undoing minimization. A storage failure must remain visible. Do not promise recovery across temporary add-on removal, reinstallation, or browser restart; downloaded files are the copy to keep.
 
 Downloads request `saveAs: true`. Firefox chooses the initial location using its settings and previous choices, and the user selects the final path. The extension never uploads these files to GitHub or another service.
+
+The collector waits for visible message placeholders before selecting parents. If loading does not settle within its bounded wait, it reports the limitation and retains already captured messages. The latest complete observation of a message wins even if an edit shortened the text; an explicitly truncated preview cannot erase a previously complete observation. A failed identity check excludes the invalid row while preserving replies already verified in the same pass.
 
 ## Release
 

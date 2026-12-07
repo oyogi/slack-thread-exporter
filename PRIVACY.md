@@ -1,6 +1,6 @@
 # Privacy / Privacidade
 
-Applies to Slack Thread Exporter 1.5.0. Updated 2026-12-07.
+Applies to Slack Thread Exporter 1.5.1. Updated 2026-12-07.
 
 ## English
 

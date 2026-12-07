@@ -282,6 +282,14 @@ def captured(shadow):
     return int(shadow.find_element(By.ID, "progress").get_property("value") or 0)
 
 
+def panel_preferences(shadow):
+    return {
+        "count": int(shadow.find_element(By.ID, "count").get_property("value")),
+        "position": "current" if shadow.find_element(By.ID, "position-current").is_selected() else "latest",
+        "delayMs": int(shadow.find_element(By.ID, "delay").get_property("value")),
+    }
+
+
 def assert_tabs(driver, expected):
     assert set(driver.window_handles) == expected, "The extension opened or closed an unexpected tab."
 
@@ -648,6 +656,58 @@ def main():
             assert not shadow.find_element(By.CSS_SELECTOR, ".panel").get_property("hidden")
             assert_tabs(driver, expected_tabs)
             print("PASS: Clear persisted; the toolbar on a non-Slack tab reopened the existing Slack panel without creating tabs.", flush=True)
+
+            # A remains mounted with its old form. Only real controls in B
+            # change collection preferences; no extension storage is mocked.
+            old_preferences = panel_preferences(shadow)
+            second_source = blank_tab(driver)
+            expected_tabs.add(second_source)
+            driver.navigate(URL)
+            second_panel = source_panel(driver, second_source, idle=True)
+            wait_for(lambda: panel_preferences(second_panel) == old_preferences)
+            if second_panel.find_element(By.CSS_SELECTOR, ".panel").get_property("hidden"):
+                second_panel.find_element(By.ID, "reopen").click()
+            second_count = second_panel.find_element(By.ID, "count")
+            second_count.clear()
+            second_count.send_keys("30")
+            second_panel.find_element(By.ID, "position-current").click()
+            second_panel.find_element(By.ID, "loading-options").find_element(By.CSS_SELECTOR, "summary").click()
+            second_delay = second_panel.find_element(By.ID, "delay")
+            second_delay.send_keys(Keys.HOME)
+            second_delay.send_keys(Keys.ARROW_RIGHT * 9)
+            wanted_preferences = {"count": 30, "position": "current", "delayMs": 1200}
+            assert panel_preferences(second_panel) == wanted_preferences
+            # Let the real 150 ms UI debounce finish before destroying B.
+            # Persistence is proved below by controls in fresh documents.
+            time.sleep(1)
+            driver.refresh()
+            second_panel = source_panel(driver, second_source, idle=True)
+            wait_for(lambda: panel_preferences(second_panel) == wanted_preferences)
+
+            driver.switch_to_window(source, focus=True)
+            shadow = source_panel(driver, source, idle=True)
+            assert panel_preferences(shadow) == old_preferences
+            assert old_preferences != wanted_preferences
+            shadow.find_element(By.ID, "minimize").click()
+            assert shadow.find_element(By.CSS_SELECTOR, ".panel").get_property("hidden")
+            time.sleep(1)
+            driver.switch_to_window(second_source, focus=True)
+            driver.refresh()
+            second_panel = source_panel(driver, second_source, idle=True)
+            wait_for(lambda: second_panel.find_element(By.CSS_SELECTOR, ".panel").get_property("hidden"))
+            # Check before reopening: an old whole-form write from A must not
+            # be hidden by a later write from B's correctly populated form.
+            assert panel_preferences(second_panel) == wanted_preferences
+            second_panel.find_element(By.ID, "reopen").click()
+            assert not second_panel.find_element(By.CSS_SELECTOR, ".panel").get_property("hidden")
+            assert panel_preferences(second_panel) == wanted_preferences
+            time.sleep(1)
+            driver.refresh()
+            second_panel = source_panel(driver, second_source, idle=True)
+            wait_for(lambda: panel_preferences(second_panel) == wanted_preferences)
+            assert not second_panel.find_element(By.CSS_SELECTOR, ".panel").get_property("hidden")
+            assert_tabs(driver, expected_tabs)
+            print("PASS: B retained 30/current/1200 across reloads; minimizing stale A and reopening B preserved the newer collection preferences.", flush=True)
             chooser_calls = chrome(driver, "return window.__exporterTestPickerCalls;")
             assert len(chooser_calls) == 4
             assert all(call["mode"] == 1 for call in chooser_calls), chooser_calls
@@ -663,6 +723,7 @@ def main():
                               "spa_context_updates": True, "removed_host_recovery": True,
                               "reload_checkpoint_recovery": True, "automatic_restore_without_focus": True,
                               "download_busy_feedback": True,
+                              "cross_tab_preferences": True,
                               "native_file_picker": "test replacement; actual OS chooser not exercised",
                               "live_slack": False}), flush=True)
         except Exception:

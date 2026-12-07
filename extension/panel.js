@@ -134,6 +134,7 @@
   let minimizedTouched = false;
   let preferencesTimer = null;
   let preferenceWrites = Promise.resolve();
+  let pendingPreferences = {};
   const warnings = new Map();
   const preferenceKey = "slackExportPreferences";
 
@@ -283,7 +284,7 @@
       panel.hidden = false;
       $("#reopen").hidden = true;
       minimizedTouched = true;
-      savePreferences();
+      savePreferences({ minimized: false });
     }
     refreshContext();
     if (!run && !saveBlocked) void watcher.refresh();
@@ -294,7 +295,7 @@
     panel.hidden = true;
     $("#reopen").hidden = false;
     minimizedTouched = true;
-    savePreferences();
+    savePreferences({ minimized: true });
     if (hadFocus) focus(opener && opener !== document.body && opener !== document.documentElement && canFocus(opener) ? opener : $("#reopen"));
   }
   function contextChanged() { reattach(); refreshContext(); }
@@ -310,14 +311,21 @@
     };
   }
   let preferencesReady;
-  function savePreferences() {
+  function savePreferences(patch = {}) {
+    const validated = safePreferences(patch);
+    for (const key of ["count", "position", "mode", "delayMs", "minimized"]) {
+      if (Object.hasOwn(patch, key) && patch[key] === validated[key]) pendingPreferences[key] = patch[key];
+    }
+    if (!Object.keys(pendingPreferences).length) return;
     clearTimeout(preferencesTimer);
     preferencesTimer = setTimeout(() => {
+      const changed = pendingPreferences;
+      pendingPreferences = {};
       preferenceWrites = preferenceWrites.then(async () => {
         await preferencesReady;
-        if (!api?.storage?.local?.set) return;
-        const preferences = safePreferences({ ...optionsFromForm(), mode: radio("mode"), minimized: panel.hidden });
-        await api.storage.local.set({ [preferenceKey]: preferences });
+        // The background merges only these fields under its shared write queue.
+        // Opening an old panel must not overwrite another tab's newer options.
+        await request({ type: "SE_SAVE_PREFERENCES", patch: changed });
         warning("preferences", "");
       }).catch(error => { warning("preferences", t("preferencesSaveFailed", "Your settings could not be saved. You can still collect messages. $1", [error.message])); render(); });
     }, 150);
@@ -338,13 +346,17 @@
     if (queue && event.phase !== "done") queue.push();
     render();
   }
+  function stopNote(reason) {
+    if (reason === "channel_changed") return t("collector_channel_changed", "Slack changed channels or workspaces. The export stopped to keep conversations separate.");
+    if (reason === "source_tab_reloaded") return t("collector_source_reloaded", "The Slack page was reloaded or left. Collection stopped; captured messages were kept.");
+    return t("collector_stopped", "Stopped by you; collected messages were kept.");
+  }
   function stopRun(reason = "user_stopped") {
     if (!run || run.stopping) return;
     run.stopping = true;
     run.reason = reason;
     actionMessage = "";
-    if (reason === "channel_changed") warning("route", t("collector_channel_changed", "Slack changed channels or workspaces. The export stopped to keep conversations separate."));
-    if (reason === "source_tab_reloaded") warning("route", t("collector_source_reloaded", "The Slack page was reloaded or left. Collection stopped; captured messages were kept."));
+    if (reason !== "user_stopped") warning("route", stopNote(reason));
     collector?.stop(reason);
     render();
   }
@@ -383,17 +395,23 @@
       saveBlocked = false;
       updateJob({ id: run.id, source, options, state: "running", dataset: null, progress: null });
       refreshContext();
-      if (run.reason === "channel_changed") throw new Error(t("collector_channel_changed", "Slack changed channels or workspaces. The export stopped to keep conversations separate."));
-      collector = new globalThis.SlackExportCollector({ onProgress });
-      const id = run.id;
-      queue = globalThis.SlackExportCheckpoints.create({
-        capture() { const snapshot = collector?.getSnapshot?.(); return snapshot ? { dataset: snapshot, progress: lastProgress } : null; },
-        send: checkpoint => request({ type: "SE_RUN_CHECKPOINT", runId: id, ...checkpoint }),
-        onError(error) { if (run?.id === id) { warning("save", t("autosaveFailed", "Autosave failed. Keep this Slack tab open and download the result here if saving remains unavailable. $1", [error.message])); render(); } },
-      });
-      const task = collector.start(options);
-      if (run.stopping) collector.stop(run.reason);
-      outcome = await task;
+      if (run.stopping) {
+        // BEGIN may complete after Stop, navigation, or pagehide. Close its job
+        // without starting any Slack scrolling, expansion, or thread clicks.
+        const reason = run.reason || "user_stopped";
+        const note = stopNote(reason);
+        outcome = { ...emptyResult(source, options, note), status: reason === "user_stopped" ? "stopped" : "error", stop_reason: reason };
+        lastProgress = { phase: "done", detail: note, collected: 0, requested: options.count, replies: 0 };
+      } else {
+        collector = new globalThis.SlackExportCollector({ onProgress });
+        const id = run.id;
+        queue = globalThis.SlackExportCheckpoints.create({
+          capture() { const snapshot = collector?.getSnapshot?.(); return snapshot ? { dataset: snapshot, progress: lastProgress } : null; },
+          send: checkpoint => request({ type: "SE_RUN_CHECKPOINT", runId: id, ...checkpoint }),
+          onError(error) { if (run?.id === id) { warning("save", t("autosaveFailed", "Autosave failed. Keep this Slack tab open and download the result here if saving remains unavailable. $1", [error.message])); render(); } },
+        });
+        outcome = await collector.start(options);
+      }
     } catch (error) {
       runError = error?.message || String(error);
       if (run.id) { outcome = collector?.getSnapshot?.() || emptyResult(source, options, runError); outcome = { ...outcome, status: outcome.threads.length ? "partial" : "error", stop_reason: "collection_error", warnings: [...new Set([...(outcome.warnings || []), runError])] }; lastProgress = { phase: "error", detail: runError }; }
@@ -402,7 +420,7 @@
       const completedRun = run;
       if (completedRun.id) {
         if (["channel_changed", "source_tab_reloaded"].includes(completedRun.reason) && outcome) {
-          const note = completedRun.reason === "channel_changed" ? t("collector_channel_changed", "Slack changed channels or workspaces. The export stopped to keep conversations separate.") : t("collector_source_reloaded", "The Slack page was reloaded or left. Collection stopped; captured messages were kept.");
+          const note = stopNote(completedRun.reason);
           outcome = { ...outcome, status: outcome.threads.length ? "partial" : "error", stop_reason: completedRun.reason, warnings: [...new Set([...(outcome.warnings || []), note])] };
         }
         completedRun.saving = true;
@@ -415,6 +433,9 @@
       }
       run = null;
       queue = null;
+      // A download already in progress holds its own collector reference.
+      // Otherwise the final dataset is sufficient; release the duplicate data.
+      collector = null;
       actionMessage = completedRun.id ? "" : actionMessage;
       refreshContext();
       if (finalSaved || !saveBlocked) void watcher.resume();
@@ -485,17 +506,31 @@
     finally { clearing = false; render(); if (!saveBlocked) void watcher.resume(); }
   }
 
-  shadow.addEventListener("focusin", event => { if (panel.contains(event.target) && event.target !== $("#minimize")) lastPanelFocus = event.target; });
+  function panelInteraction(event) {
+    if (!panel.hidden && panel.contains(event.target) && !minimizedTouched) {
+      minimizedTouched = true;
+      savePreferences({ minimized: false });
+    }
+  }
+  shadow.addEventListener("pointerdown", panelInteraction);
+  shadow.addEventListener("focusin", event => { panelInteraction(event); if (panel.contains(event.target) && event.target !== $("#minimize")) lastPanelFocus = event.target; });
   shadow.addEventListener("keydown", event => { if (event.key === "Escape" && !event.defaultPrevented && !panel.hidden && panel.contains(event.target)) { event.preventDefault(); event.stopPropagation(); minimize(); } });
-  $("#settings").addEventListener("input", () => { preferencesTouched = true; updateSegments("position"); updateSegments("mode"); updateDelay(); savePreferences(); });
-  $("#settings").addEventListener("change", () => { preferencesTouched = true; updateSegments("position"); updateSegments("mode"); updateDelay(); savePreferences(); });
+  function settingChanged(event) {
+    preferencesTouched = true;
+    updateSegments("position"); updateSegments("mode"); updateDelay();
+    const input = event.target;
+    const field = input.id === "count" ? "count" : input.id === "delay" ? "delayMs" : ["position", "mode"].includes(input.name) ? input.name : null;
+    if (field) savePreferences({ [field]: ["count", "delayMs"].includes(field) ? Number(input.value) : input.value });
+  }
+  $("#settings").addEventListener("input", settingChanged);
+  $("#settings").addEventListener("change", settingChanged);
   $("#minimize").addEventListener("click", minimize);
   $("#reopen").addEventListener("click", () => show({ focus: true }));
   $("#stop").addEventListener("click", stop);
   $("#json").addEventListener("click", download);
   $("#clear").addEventListener("click", clear);
   api?.runtime?.onMessage?.addListener(message => {
-    if (message?.type === "SE_SHOW") { show({ focus: message.focus !== false }); return Promise.resolve({ ok: true }); }
+    if (message?.type === "SE_SHOW") { if (message.focus !== false) warning("activation", message.activationWarning || ""); show({ focus: message.focus !== false }); return Promise.resolve({ ok: true }); }
     if (message?.type === "SE_CONTEXT_CHANGED") { contextChanged(); return Promise.resolve({ ok: true }); }
     if (["SE_RUN_STATUS", "SE_STOP_RUN"].includes(message?.type)) {
       if (!ownedRunId || message.runId !== ownedRunId) return Promise.resolve({ ok: false, error: t("wrongRunTab", "This collection does not belong to this Slack tab.") });

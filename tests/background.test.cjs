@@ -34,12 +34,15 @@ function harness(saved = {}) {
   const tabs = new Map([[7, { ...slackSender.tab }]]);
   const panels = new Set([7]);
   const pageIds = new Map([[7, "invented-page-first"]]);
-  const state = { saved, failSave: false, running: true, tabMessages: [], downloads: [], badges: [], titles: [], injection: [], created: [], focusedWindows: [] };
+  const state = { saved, failSave: false, running: true, writes: [], tabMessages: [], downloads: [], revoked: [], badges: [], titles: [], injection: [], created: [], focusedWindows: [] };
+  class TrackedURL extends URL {
+    static revokeObjectURL(value) { state.revoked.push(value); super.revokeObjectURL(value); }
+  }
   const browser = {
     runtime: { id: addonId, getURL: name => "moz-extension://example-exporter/" + name, onMessage: event(), onStartup: event(), onInstalled: event() },
     storage: { local: {
       async get(key) { return structuredClone({ [key]: state.saved[key] }); },
-      async set(value) { if (state.failSave) throw new Error("Quota"); Object.assign(state.saved, structuredClone(value)); },
+      async set(value) { state.writes.push(structuredClone(value)); if (state.failSave) throw new Error("Quota"); Object.assign(state.saved, structuredClone(value)); },
       async remove(key) { delete state.saved[key]; }
     } },
     action: { onClicked: event(), async setBadgeText(value) { state.badges.push(value); }, async setTitle(value) { state.titles.push(value); } },
@@ -77,7 +80,7 @@ function harness(saved = {}) {
       async search() { return [{ state: "complete" }]; }
     }
   };
-  vm.runInNewContext(script, { browser, crypto, URL, Blob, console, Date, Map, Set }, { filename: "background.js" });
+  vm.runInNewContext(script, { browser, crypto, URL: TrackedURL, Blob, console, Date, Map, Set }, { filename: "background.js" });
   const send = (message, sender = slackSender) => browser.runtime.onMessage.listeners[0](structuredClone(message), structuredClone(sender));
   return { state, browser, tabs, panels, pageIds, send, job: () => structuredClone(state.saved.slackExportJob) };
 }
@@ -101,9 +104,58 @@ test("rejects untrusted pages, wrong frames and source-channel mismatches before
     assert.equal((await h.send({ type: "SE_RUN_BEGIN", source, options }, sender)).ok, false);
     assert.equal((await h.send({ type: "SE_GET_JOB" }, sender)).ok, false);
     assert.equal((await h.send({ type: "SE_PAGE_READY", pageId: "invented-page-first" }, sender)).ok, false);
+    assert.equal((await h.send({ type: "SE_SAVE_PREFERENCES", patch: { minimized: true } }, sender)).ok, false);
   }
   assert.equal((await h.send({ type: "SE_RUN_BEGIN", source: { ...source, channel_id: "COTHER" }, options }, slackSender)).ok, false);
   assert.equal(h.job(), undefined);
+  assert.equal(h.state.saved.slackExportPreferences, undefined);
+});
+
+test("preferences return sanitized defaults without writing until a field changes", async () => {
+  const defaults = { count: 10, position: "latest", mode: "threads", delayMs: 500, minimized: false };
+  for (const saved of [undefined, null, { count: "30", position: "elsewhere", mode: "auto", delayMs: 350, minimized: "true", unrelated: "ignored" }]) {
+    const h = harness({ slackExportPreferences: saved });
+    for (const request of [{ type: "SE_SAVE_PREFERENCES" }, { type: "SE_SAVE_PREFERENCES", patch: {} }]) {
+      const result = await h.send(request);
+      assert.equal(result.ok, true, result.error);
+      assert.deepEqual(structuredClone(result.preferences), defaults);
+    }
+    assert.equal(h.state.writes.length, 0);
+    assert.deepEqual(h.state.saved.slackExportPreferences, saved);
+  }
+});
+
+test("simultaneous preference patches from two tabs retain each other's fields", async () => {
+  const h = harness({ slackExportPreferences: { count: 10, position: "current", mode: "questions", delayMs: 500, minimized: false } });
+  const otherTab = { ...slackSender, tab: { ...slackSender.tab, id: 9 } };
+  const answers = await Promise.all([
+    h.send({ type: "SE_SAVE_PREFERENCES", patch: { count: 30, delayMs: 1200 } }, otherTab),
+    h.send({ type: "SE_SAVE_PREFERENCES", patch: { minimized: true } }),
+  ]);
+  assert.ok(answers.every(answer => answer.ok));
+  const expected = { count: 30, position: "current", mode: "questions", delayMs: 1200, minimized: true };
+  assert.deepEqual(h.state.saved.slackExportPreferences, expected);
+  assert.deepEqual(structuredClone(answers[1].preferences), expected);
+  assert.equal(h.state.writes.length, 2);
+});
+
+test("invalid preference patches never write or change any saved settings", async () => {
+  const previous = { count: 30, position: "current", mode: "reviews", delayMs: 1200, minimized: false };
+  const h = harness({ slackExportPreferences: structuredClone(previous) });
+  const invalid = [null, [], "invalid", { unexpected: true }, { count: 0 }, { count: 1001 }, { count: 1.5 }, { count: "20" }, { position: "top" }, { mode: "auto" }, { delayMs: 200 }, { delayMs: 5100 }, { delayMs: 350 }, { delayMs: "500" }, { minimized: 1 }];
+  for (const patch of invalid) {
+    const result = await h.send({ type: "SE_SAVE_PREFERENCES", patch });
+    assert.equal(result.ok, false, JSON.stringify(patch));
+    assert.match(result.error, /saved settings are invalid/);
+    assert.deepEqual(h.state.saved.slackExportPreferences, previous);
+  }
+  assert.equal(h.state.writes.length, 0);
+  h.state.failSave = true;
+  assert.equal((await h.send({ type: "SE_SAVE_PREFERENCES", patch: { count: 40 } })).ok, false);
+  assert.deepEqual(h.state.saved.slackExportPreferences, previous);
+  h.state.failSave = false;
+  assert.equal((await h.send({ type: "SE_SAVE_PREFERENCES", patch: { minimized: true } })).ok, true);
+  assert.deepEqual(h.state.saved.slackExportPreferences, { ...previous, minimized: true });
 });
 
 test("stores partial snapshots across event-page lifetimes, then atomically finishes and rejects late writes", async () => {
@@ -254,6 +306,38 @@ test("toolbar with no eligible Slack tab only explains where to open the panel",
   assert.match(h.state.titles.at(-1).title, /Open a Slack channel/);
 });
 
+test("an already-enabled panel opens without rewriting activation when storage writes fail", async () => {
+  const h = harness({ slackExportPanelEnabled: true });
+  h.state.failSave = true;
+  await h.browser.action.onClicked.emit(h.tabs.get(7));
+  assert.deepEqual(h.state.tabMessages.at(-1).message, { type: "SE_SHOW", focus: true });
+  assert.equal(h.state.writes.length, 0);
+  assert.equal(h.state.badges.at(-1).text, "");
+  assert.equal(h.state.created.length, 0);
+});
+
+test("failed activation storage still opens the panel with an accurate persistence warning", async () => {
+  for (const storageReadFails of [false, true]) {
+    const h = harness();
+    h.panels.delete(7);
+    if (storageReadFails) h.browser.storage.local.get = async () => { throw new Error("Invented read failure"); };
+    else h.state.failSave = true;
+    // From another page, an optional saved-job lookup must not prevent finding
+    // the existing Slack tab when the storage service is unavailable.
+    await h.browser.action.onClicked.emit({ id: 99, url: "about:blank" });
+    assert.equal(h.tabs.get(7).active, true);
+    assert.equal(h.panels.has(7), true);
+    const shown = h.state.tabMessages.at(-1).message;
+    assert.equal(shown.type, "SE_SHOW");
+    assert.equal(shown.focus, true);
+    assert.match(shown.activationWarning, /restoration could not be saved/);
+    assert.equal(h.state.saved.slackExportPanelEnabled, undefined);
+    assert.equal(h.state.badges.at(-1).text, "");
+    assert.doesNotMatch(h.state.titles.at(-1).title, /Could not open exporter/);
+    assert.equal(h.state.created.length, 0);
+  }
+});
+
 test("panel downloads use local Blobs; extension pages, private tabs and non-JSON MIME types are refused", async () => {
   const h = harness();
   const msg = { type: "SE_DOWNLOAD", text: '{"invented":true}', filename: "../invented.json", mime: "application/json" };
@@ -269,6 +353,31 @@ test("panel downloads use local Blobs; extension pages, private tabs and non-JSO
   assert.equal((await h.send(msg, extensionSender)).ok, false);
   assert.equal((await h.send(msg, { ...slackSender, tab: { ...slackSender.tab, incognito: true } })).ok, false);
   assert.equal(h.state.downloads.length, 1);
+});
+
+test("a failed auxiliary download lookup keeps the accepted file alive until a terminal event", async () => {
+  const h = harness();
+  h.browser.downloads.search = async () => { throw new Error("Invented search failure"); };
+  const result = await h.send({ type: "SE_DOWNLOAD", text: '{"invented":true}', filename: "invented.json", mime: "application/json" });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.id, 1);
+  assert.equal(h.state.downloads.length, 1);
+  assert.deepEqual(h.state.revoked, []);
+  await h.browser.downloads.onChanged.emit({ id: result.id, state: { current: "in_progress" } });
+  assert.deepEqual(h.state.revoked, []);
+  await h.browser.downloads.onChanged.emit({ id: result.id, state: { current: "complete" } });
+  assert.deepEqual(h.state.revoked, [h.state.downloads[0].url]);
+  await h.browser.downloads.onChanged.emit({ id: result.id, state: { current: "complete" } });
+  assert.equal(h.state.revoked.length, 1);
+});
+
+test("a rejected download creation reports failure and releases its unused Blob", async () => {
+  const h = harness();
+  h.browser.downloads.download = async value => { h.state.downloads.push(value); throw new Error("Invented creation failure"); };
+  const result = await h.send({ type: "SE_DOWNLOAD", text: '{"invented":true}', filename: "invented.json", mime: "application/json" });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /Invented creation failure/);
+  assert.deepEqual(h.state.revoked, [h.state.downloads[0].url]);
 });
 
 test("autoload requires explicit activation and reloads quietly without starting another collection", async () => {
@@ -394,7 +503,7 @@ test("missing delay defaults to 500ms and the manifest limits persistent access 
   assert.equal(result.ok, true);
   assert.equal(h.job().options.delayMs, 500);
   assert.equal(manifest.browser_specific_settings.gecko.id, addonId);
-  assert.equal(manifest.version, "1.5.0");
+  assert.equal(manifest.version, "1.5.1");
   assert.equal(manifest.browser_specific_settings.gecko_android, undefined);
   assert.equal(manifest.incognito, "not_allowed");
   assert.deepEqual(manifest.host_permissions, ["https://app.slack.com/*"]);

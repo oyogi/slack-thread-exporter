@@ -14,6 +14,17 @@
   const validCount = (n) => Number.isSafeInteger(n) && n >= 0;
   const unique = (items) => [...new Set(items)];
   const reasonError = (name, message) => Object.assign(new Error(message), { name });
+  const latestMessage = (prior, current) => {
+    // A complete observation can legitimately be shorter after an edit. Keep
+    // the previous full text only when the new observation is a known preview.
+    if (prior && !prior.truncated && current.truncated) return prior;
+    return {
+      ...prior, ...current,
+      author: current.author || prior?.author || null,
+      author_id: current.author_id || prior?.author_id || null,
+      author_inferred: current.author ? current.author_inferred : prior?.author_inferred || false
+    };
+  };
 
   class SlackExportCollector {
     constructor({ onProgress = () => {} } = {}) {
@@ -89,6 +100,18 @@
       return result.sort((a, b) => compare(a.message.ts, b.message.ts));
     }
 
+    async waitForChannelMessages() {
+      if (!D.hasLoadingMessages) return;
+      const deadline = Date.now() + Math.max(12000, this.options.delayMs * 10);
+      while (D.hasLoadingMessages(this.channelList())) {
+        this.report("loading", t("collector_messages_loading", "Waiting for channel messages to finish loading…"));
+        if (Date.now() >= deadline) {
+          throw new Error(t("collector_messages_loading_timeout", "Some channel messages are still loading. Collection stopped without skipping them; captured messages were kept. Wait for Slack to finish loading and try again."));
+        }
+        await this.pause(Math.min(this.options.delayMs, 350));
+      }
+    }
+
     async expandText(scope) {
       if (!scope || !D.getExpandButtons) return;
       // Only parser-recognized text expanders; never task action buttons or links.
@@ -120,6 +143,7 @@
         if (!scroll) throw new Error(t("collector_scrollbar_missing", "Cannot find Slack's message scrollbar. Try Current position or reload Slack."));
         scroll.scrollTop = scroll.scrollHeight;
         await this.pause();
+        await this.waitForChannelMessages();
         const rows = this.channelMessages();
         const currentScroll = D.findScrollContainer(this.channelList());
         if (!currentScroll) throw new Error(t("collector_scrollbar_lost", "The channel scrollbar disappeared."));
@@ -177,36 +201,34 @@
         if (validCount(n)) record.expected_replies = validCount(record.expected_replies) ? Math.max(n, record.expected_replies) : n;
       }
       let previousAuthor = null;
-      for (const row of D.messageRows(panel)) {
-        const message = D.parseMessage(row, { ...this.result.source, previousAuthor });
-        if (!message) continue;
-        previousAuthor = message;
-        if (message.channel_id && message.channel_id !== this.result.source.channel_id) {
-          throw new Error(t("collector_wrong_channel", "A message from a different channel appeared in the thread."));
+      try {
+        for (const row of D.messageRows(panel)) {
+          const message = D.parseMessage(row, { ...this.result.source, previousAuthor });
+          if (!message) continue;
+          previousAuthor = message;
+          if (message.channel_id && message.channel_id !== this.result.source.channel_id) {
+            throw new Error(t("collector_wrong_channel", "A message from a different channel appeared in the thread."));
+          }
+          if (message.thread_ts && message.thread_ts !== record.parent.ts) {
+            throw new Error(t("collector_wrong_thread", "Slack displayed a reply belonging to a different thread."));
+          }
+          if (message.ts === record.parent.ts) {
+            record.parent = { ...latestMessage(record.parent, message), reply_count: record.parent.reply_count };
+            continue;
+          }
+          if (!root && message.thread_ts !== record.parent.ts) {
+            // When virtualization removes the root, a reply's own permalink must
+            // still prove membership. An unrelated open panel is never evidence.
+            record.warnings.push(t("collector_unverified_reply", "A reply without verifiable thread membership was skipped while the parent was offscreen."));
+            continue;
+          }
+          messages.set(message.ts, latestMessage(messages.get(message.ts), message));
         }
-        if (message.thread_ts && message.thread_ts !== record.parent.ts) {
-          throw new Error(t("collector_wrong_thread", "Slack displayed a reply belonging to a different thread."));
-        }
-        if (message.ts === record.parent.ts) {
-          if (message.text.length >= record.parent.text.length || record.parent.truncated) record.parent = { ...record.parent, ...message, reply_count: record.parent.reply_count };
-          continue;
-        }
-        if (!root && message.thread_ts !== record.parent.ts) {
-          // When virtualization removes the root, a reply's own permalink must
-          // still prove membership. An unrelated open panel is never evidence.
-          record.warnings.push(t("collector_unverified_reply", "A reply without verifiable thread membership was skipped while the parent was offscreen."));
-          continue;
-        }
-        const prior = messages.get(message.ts);
-        if (!prior || message.text.length >= prior.text.length || prior.truncated) {
-          messages.set(message.ts, {
-            ...message,
-            author: message.author || (prior && prior.author) || null,
-            author_id: message.author_id || (prior && prior.author_id) || null
-          });
-        }
+      } finally {
+        // An invalid later row must not discard the verified replies already
+        // captured in this pass when the caller retains a partial export.
+        record.replies = [...messages.values()].sort((a, b) => compare(a.ts, b.ts));
       }
-      record.replies = [...messages.values()].sort((a, b) => compare(a.ts, b.ts));
     }
 
     async readThread(record, row) {
@@ -312,6 +334,7 @@
         }
         this.channelList();
         if (this.options.position === "latest") await this.seekLatest();
+        await this.waitForChannelMessages();
         const anchor = this.currentAnchor();
         if (!anchor) throw new Error(t("collector_no_messages", "No messages are loaded. Wait for Slack to load the channel and try again."));
         this.result.selection.anchor_ts = anchor;
@@ -320,6 +343,7 @@
         let scrollSteps = 0;
         while (this.result.threads.length < count) {
           this.check();
+          await this.waitForChannelMessages();
           const candidates = this.channelMessages().filter(({ message }) => compare(message.ts, anchor) <= 0 && !seen.has(message.ts));
           if (candidates.length) {
             stagnant = 0;

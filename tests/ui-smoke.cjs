@@ -67,6 +67,24 @@ async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { wid
         sendMessage: async message => {
           window.runtimeMessages.push(copy(message)); window.runtimeEvents.push(message.type);
           const config = window.mockOptions;
+          if (message.type === 'SE_SAVE_PREFERENCES') {
+            if (config.failPreferencesSet) return { ok: false, error: 'Synthetic preferences write failure.' };
+            const previous = window.storageData.slackExportPreferences || {};
+            const defaults = { count: 10, position: 'latest', mode: 'threads', delayMs: 500, minimized: false };
+            const valid = {
+              count: value => Number.isInteger(value) && value >= 1 && value <= 1000,
+              position: value => ['latest', 'current'].includes(value),
+              mode: value => ['threads', 'questions', 'reviews'].includes(value),
+              delayMs: value => Number.isInteger(value) && value >= 300 && value <= 5000 && value % 100 === 0,
+              minimized: value => typeof value === 'boolean',
+            };
+            for (const [key, value] of Object.entries(message.patch || {})) if (!valid[key]?.(value)) return { ok: false, error: 'Invalid preference patch.' };
+            const preferences = Object.fromEntries(Object.entries(defaults).map(([key, fallback]) => [key, valid[key](previous[key]) ? previous[key] : fallback]));
+            Object.assign(preferences, copy(message.patch || {}));
+            window.preferenceWrites.push(copy(message.patch));
+            window.storageData.slackExportPreferences = preferences;
+            return { ok: true, preferences: copy(preferences) };
+          }
           if (message.type === 'SE_GET_JOB') {
             const job = copy(window.mockJob);
             if (config.getJobDelayMs) await wait(config.getJobDelayMs);
@@ -228,6 +246,7 @@ async function keyboardAndCollection(browser) {
 }
 
 async function modesAndPreferences(browser) {
+  await preferenceRaceRegression(browser);
   const review = await createPage(browser, { channelId: 'C0C4AKT9ZDK', channelCount: 2, replyCount: 1 });
   try {
     assert.equal(await review.panel.locator('#mode-field').isVisible(), false);
@@ -267,6 +286,35 @@ async function modesAndPreferences(browser) {
   try { assert.equal(await invalid.panel.locator('#count').inputValue(), '10'); assert.equal(await invalid.panel.locator('#delay').inputValue(), '500'); assert.equal(await invalid.panel.locator('#position-latest').isChecked(), true); await assertFocus(invalid.page, 'outside-focus-target'); }
   finally { await invalid.page.close(); }
   report.scenarios.push('Automatic review structure, unknown-channel segmented fallback, validated local settings and minimized-state restoration');
+}
+
+async function preferenceRaceRegression(browser) {
+  const stale = await createPage(browser, { runtimeOptions: { preferences: { count: 10, position: 'latest', mode: 'threads', delayMs: 500, minimized: false } } });
+  try {
+    await stale.page.waitForTimeout(200);
+    const newer = { count: 30, position: 'current', mode: 'reviews', delayMs: 1200, minimized: false };
+    await stale.page.evaluate(value => { window.storageData.slackExportPreferences = value; for (const listener of window.storageListeners) listener({ slackExportPreferences: { newValue: value } }, 'local'); }, newer);
+    await stale.panel.locator('#minimize').click();
+    await stale.page.waitForFunction(() => window.storageData.slackExportPreferences.minimized === true);
+    assert.deepEqual(await stale.page.evaluate(() => window.storageData.slackExportPreferences), { ...newer, minimized: true }, 'minimizing must preserve newer configuration from another tab');
+    await show(stale.page);
+    await stale.page.waitForFunction(() => window.storageData.slackExportPreferences.minimized === false);
+    assert.deepEqual(await stale.page.evaluate(() => window.runtimeMessages.filter(item => item.type === 'SE_SAVE_PREFERENCES').at(-1).patch), { minimized: false });
+    await stale.panel.locator('#count').fill('6');
+    await stale.page.waitForFunction(() => window.storageData.slackExportPreferences.count === 6);
+    assert.deepEqual(await stale.page.evaluate(() => window.runtimeMessages.filter(item => item.type === 'SE_SAVE_PREFERENCES').at(-1).patch), { count: 6 }, 'editing one control must send only that changed field');
+    assert.deepEqual(await stale.page.evaluate(() => window.storageData.slackExportPreferences), { ...newer, count: 6 });
+    assert.deepEqual(stale.errors, []);
+  } finally { await stale.page.close(); }
+  const delayed = await createPage(browser, { runtimeOptions: { autoload: true, preferencesDelayMs: 1200, preferences: { count: 20, position: 'latest', mode: 'threads', delayMs: 500, minimized: true } } });
+  try {
+    await delayed.panel.locator('#count').fill('6');
+    await delayed.page.waitForTimeout(1300);
+    assert.equal(await delayed.panel.locator('.panel').isVisible(), true, 'late preferences cannot minimize a panel the user has started editing');
+    await assertFocus(delayed.page, 'count');
+    assert.equal(await delayed.panel.locator('#count').inputValue(), '6');
+    assert.deepEqual(delayed.errors, []);
+  } finally { await delayed.page.close(); }
 }
 
 async function reattachAndNavigation(browser) {
@@ -309,6 +357,7 @@ async function reattachAndNavigation(browser) {
 }
 
 async function persistenceAndLifecycle(browser) {
+  await pendingBeginCancellationRegression(browser);
   const { page, panel, errors } = await createPage(browser, { runtimeOptions: { checkpointDelayMs: 200, endDelayMs: 500 } });
   try {
     await panel.locator('#position-current').check(); await start(panel, 2);
@@ -351,6 +400,27 @@ async function persistenceAndLifecycle(browser) {
   } finally { await page.close(); }
 }
 
+async function pendingBeginCancellationRegression(browser) {
+  for (const cause of ['stop', 'pagehide']) {
+    const { page, panel, errors } = await createPage(browser, { runtimeOptions: { beginDelayMs: 800 } });
+    try {
+      await page.evaluate(() => { window.jumpClicks = 0; const jump = document.createElement('button'); jump.type = 'button'; jump.dataset.qa = 'jump_to_latest'; jump.textContent = 'Synthetic jump'; jump.addEventListener('click', () => window.jumpClicks++); document.querySelector('.p-message_pane').append(jump); });
+      await start(panel, 1);
+      assert.equal(await page.evaluate(() => window.collectorStarts.length), 0);
+      if (cause === 'stop') await panel.locator('#stop').click();
+      else await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+      await page.waitForFunction(() => window.mockRuntime.endCompleted && !document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#form').hidden);
+      assert.equal(await page.evaluate(() => window.collectorStarts.length), 0, `${cause} while BEGIN is pending must not start the collector afterward`);
+      assert.equal(await page.evaluate(() => window.jumpClicks), 0, 'cancellation must prevent later Slack clicks');
+      const result = await page.evaluate(() => window.mockJob);
+      assert.equal(result.dataset.threads.length, 0);
+      assert.equal(result.dataset.stop_reason, cause === 'stop' ? 'user_stopped' : 'source_tab_reloaded');
+      assert.equal(result.state, cause === 'stop' ? 'finished' : 'interrupted');
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  }
+}
+
 function savedJob(state = 'finished', id = 'saved-run') {
   const source = { workspace_id: 'TEXAMPLE', channel_id: 'C0ATDK81Z9N', channel_name: 'saved-synthetic-channel', url: 'https://app.slack.com/client/TEXAMPLE/C0ATDK81Z9N' };
   const message = (ts, text) => ({ id: ts, ts, author: 'Synthetic author', author_id: 'USYNTHETIC', text, permalink: `${source.url}?thread_ts=${ts}`, attachments: [], edited: false });
@@ -390,6 +460,17 @@ async function recoveryAndRemoteRun(browser) {
 }
 
 async function failureRetention(browser) {
+  const activation = await createPage(browser, { runtimeOptions: { autoload: true } });
+  try {
+    await send(activation.page, { type: 'SE_SHOW', focus: true, activationWarning: appText('background_activation_unsaved') });
+    assert.equal(await activation.panel.locator('#warning').innerText(), appText('background_activation_unsaved'));
+    assert.equal(await activation.panel.locator('#start').isEnabled(), true, 'an activation-persistence failure must not block the usable panel');
+    await show(activation.page, false);
+    assert.equal(await activation.panel.locator('#warning').innerText(), appText('background_activation_unsaved'), 'automatic refresh must retain a real activation warning');
+    await show(activation.page);
+    assert.equal(await activation.panel.locator('#warning').isVisible(), false, 'a later successful explicit activation clears the old warning');
+    assert.deepEqual(activation.errors, []);
+  } finally { await activation.page.close(); }
   const { page, panel, errors } = await createPage(browser, { channelCount: 2, runtimeOptions: { failCheckpoints: true, failEnd: true, failPreferencesSet: true } });
   try {
     await start(panel); await waitFinished(page);

@@ -23,6 +23,9 @@
   "background_action_title": {
     "message": "Export Slack threads"
   },
+  "background_activation_unsaved": {
+    "message": "Automatic panel restoration could not be saved. You can still use this panel; open it with the extension button after reloading Slack."
+  },
   "background_already_running": {
     "message": "Another export is running. Stop it in the panel or wait for it to finish."
   },
@@ -52,6 +55,9 @@
   },
   "background_invalid_options": {
     "message": "Choose 1–1,000 messages and a starting point."
+  },
+  "background_invalid_preferences": {
+    "message": "One or more saved settings are invalid."
   },
   "background_no_progress": {
     "message": "No progress to save yet."
@@ -175,6 +181,12 @@
   },
   "collector_loading_older": {
     "message": "Loading older messages ($1/$2)…"
+  },
+  "collector_messages_loading": {
+    "message": "Waiting for channel messages to finish loading…"
+  },
+  "collector_messages_loading_timeout": {
+    "message": "Some channel messages are still loading. Collection stopped without skipping them; captured messages were kept. Wait for Slack to finish loading and try again."
   },
   "collector_no_messages": {
     "message": "No messages are loaded. Wait for Slack to load the channel and try again."

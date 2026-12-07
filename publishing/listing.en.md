@@ -41,6 +41,7 @@ This is an independent extension, not affiliated with or endorsed by Slack or Sa
 1. Choose the message count, starting point, and loading interval. Invented demonstration conversation.
 2. Track collection and save a partial or finished export inside Slack. Invented demonstration conversation.
 
-## Version notes — 1.5.0
 
-All controls and progress now stay in one panel. Added sliding selections, a 500 ms default interval, remembered preferences, automatic channel updates and reload recovery, and a new icon. Prepared the first AMO submission with the permanent ID slack-thread-exporter@oyogi.
+## Version notes — 1.5.1
+
+Improved collection reliability: wait for pending messages before choosing a starting point, retain shortened edits and already-captured replies, and avoid collapsing expanded text. Fixed cancellation while starting, settings shared between tabs, delayed panel restoration, and download feedback. The add-on ID is unchanged from 1.5.0.

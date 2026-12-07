@@ -23,6 +23,9 @@
   "background_action_title": {
     "message": "Exportar threads do Slack"
   },
+  "background_activation_unsaved": {
+    "message": "Não foi possível salvar a restauração automática do painel. Você ainda pode usá-lo; abra-o pelo botão da extensão depois de recarregar o Slack."
+  },
   "background_already_running": {
     "message": "Outra exportação está em andamento. Pare pelo painel ou aguarde o término."
   },
@@ -52,6 +55,9 @@
   },
   "background_invalid_options": {
     "message": "Escolha de 1 a 1.000 mensagens e um ponto de partida."
+  },
+  "background_invalid_preferences": {
+    "message": "Uma ou mais opções salvas são inválidas."
   },
   "background_no_progress": {
     "message": "Ainda não há progresso para salvar."
@@ -175,6 +181,12 @@
   },
   "collector_loading_older": {
     "message": "Carregando mensagens anteriores ($1/$2)…"
+  },
+  "collector_messages_loading": {
+    "message": "Aguardando o carregamento das mensagens do canal…"
+  },
+  "collector_messages_loading_timeout": {
+    "message": "Algumas mensagens do canal ainda estão carregando. A coleta parou sem pulá-las; as mensagens já capturadas foram mantidas. Aguarde o Slack terminar o carregamento e tente novamente."
   },
   "collector_no_messages": {
     "message": "Nenhuma mensagem foi carregada. Aguarde o Slack carregar o canal e tente novamente."

@@ -41,6 +41,7 @@ Extensão independente, sem afiliação ou endosso do Slack ou da Salesforce.
 1. Escolha a quantidade de mensagens, o ponto de partida e o intervalo. Conversa de demonstração fictícia.
 2. Acompanhe a coleta e baixe a exportação parcial ou completa dentro do Slack. Conversa de demonstração fictícia.
 
-## Notas da versão — 1.5.0
 
-Controles e progresso reunidos em um único painel. Seleções deslizantes, intervalo padrão de 500 ms, preferências lembradas, atualização automática ao mudar de canal, recuperação após recarregar e novo ícone. Preparação da primeira submissão ao AMO com o ID permanente slack-thread-exporter@oyogi.
+## Notas da versão — 1.5.1
+
+Mais confiabilidade na coleta: espera por mensagens pendentes antes de escolher o ponto de partida, preserva edições que encurtam textos e respostas já capturadas, e evita recolher conteúdo expandido. Corrigidos cancelamento durante o início, preferências entre abas, restauração tardia do painel e retorno dos downloads. O ID continua igual ao da versão 1.5.0.

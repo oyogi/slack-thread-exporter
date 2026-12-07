@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.1
+
+- Wait for pending channel messages before fixing the starting point or choosing the next parent; a bounded timeout keeps captured data and reports incomplete loading instead of silently skipping messages.
+- Preserve the latest complete message after an edit, including shortened text, and keep full text when a later observation is only a preview.
+- Avoid clicking text controls that are already expanded and retain verified replies if a later row fails the thread identity check.
+- Cancel pending collection startup without subsequent Slack scrolling or clicks.
+- Save only changed preference fields through a serialized background merge, so an older tab cannot overwrite another tab's settings when opened or minimized.
+- Preserve focus and panel visibility when saved preferences arrive after the user starts interacting.
+- Keep an accepted download alive if its optional status lookup fails, and keep the panel accessible when activation preferences cannot be saved.
+- Add regression coverage and native Firefox checks with invented data. The add-on ID, permissions, 500 ms default, and in-page interface are unchanged.
+
 ## 1.5.0
 
 - Kept collection, live progress, partial downloads, stopping, recovery, and clearing saved results in one Slack panel; removed the separate progress page.

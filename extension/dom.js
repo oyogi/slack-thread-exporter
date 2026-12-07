@@ -104,6 +104,10 @@
       row.getAttribute("data-qa-placeholder") !== "true" && timestampFor(row));
   }
 
+  function hasLoadingMessages(root) {
+    return selectAll(root, '[data-qa-placeholder="true"]').some(node => !hidden(node));
+  }
+
   function findScrollContainer(root) {
     if (!root) return null;
     if (root.matches?.(SELECTORS.scroll)) return root;
@@ -243,7 +247,8 @@
 
   function getExpandButtons(row) {
     if (!row) return [];
-    return selectAll(row, SELECTORS.expand).filter(node => !hidden(node));
+    return selectAll(row, SELECTORS.expand).filter(node =>
+      !hidden(node) && node.getAttribute("aria-expanded") !== "true");
   }
 
   function directAuthor(row) {
@@ -336,7 +341,7 @@
   }
 
   globalThis.SlackExportDOM = Object.freeze({
-    SELECTORS, channelContext, findChannelList, findThreadPanel, messageRows,
+    SELECTORS, channelContext, findChannelList, findThreadPanel, messageRows, hasLoadingMessages,
     parseMessage, getReplyButton, getThreadParent, findScrollContainer, textFromNode,
     timestampFor, canonicalTS, parseCount, getExpandButtons, threadReplyCount,
   });

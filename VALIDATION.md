@@ -1,4 +1,4 @@
-# Validation — 1.5.0
+# Validation — 1.5.1
 
 Validated on 2026-12-07. All fixtures, message text, exports, and screenshots are invented. No authenticated Slack workspace, private HTML, credentials, or real exports were used or packaged.
 
@@ -7,17 +7,32 @@ Validated on 2026-12-07. All fixtures, message text, exports, and screenshots ar
 | Check | Result |
 | --- | --- |
 | JSON formatting and original-data preservation | 8 passed |
-| Collector and DOM regression tests | 13 passed; 1 optional private-HTML test skipped because no private fixture was supplied |
-| Background lifecycle, authorization, navigation, and download tests | 19 passed |
+| Collector and DOM regression tests | 20 passed; 1 optional private-HTML test skipped because no private fixture was supplied |
+| Background lifecycle, authorization, navigation, preference merging, and download tests | 26 passed |
 | Localization and placeholder tests | 7 passed |
 | Checkpoint ordering and batching | 5 passed |
 | Saved-job watcher and snapshot tests | 8 passed |
-| Full `npm test` run after the reload fix | **60 passed, 0 failed, 1 skipped** |
-| Bilingual Firefox UI scenarios | **14 passed**: 7 English, 7 Portuguese; the 4 affected persistence/recovery scenarios passed again after the reload fix |
-| Native Firefox toolbar entry | **2 passed**, standard Firefox **153.0**, real `en-US` and `pt-BR` builds |
+| Full `npm test` run | **74 passed, 0 failed, 1 skipped** |
+| Bilingual Firefox UI scenarios | **14 passed**: 7 English, 7 Portuguese, including the new startup and preference regressions |
+| Native Firefox toolbar entry | **2 passed**, standard Firefox **153.0**, real `en-US` and `pt-BR` builds; includes the two-tab preference regression |
 | Native JSON downloads | **8 files**: complete, live partial, stopped partial, and interrupted recovery in each language |
 | Extra tabs created by the extension | **0** in both native runs |
 | `web-ext` 10.9.0 lint | **0 errors, 0 notices, 1 Android compatibility warning**, explained below |
+
+## Reliability regressions fixed in 1.5.1
+
+The review reproduced failures against the preceding implementation before applying fixes. New automated coverage verifies:
+
+- A loading newest message is awaited rather than silently replaced with an older one. A permanent placeholder produces an explicit error without an invented anchor; a loading gap discovered later preserves captured threads as partial.
+- A complete parent or reply edited to a shorter text replaces the earlier observation. An explicitly truncated preview does not overwrite previously captured full text.
+- An expanded message toggle is clicked once and remains expanded. Verified replies survive a later channel/thread identity mismatch, while the invalid reply remains excluded.
+- Stop or pagehide during a delayed BEGIN response prevents collector startup and subsequent Slack clicks, with the correct stop reason.
+- An old tab's open/minimize action cannot overwrite newer collection settings. Concurrent validated preference patches preserve distinct fields; invalid fields and untrusted senders cannot mutate saved preferences.
+- A late preference read cannot minimize a panel after the user has begun editing or take focus away from the count field.
+- Failure of an optional download status lookup does not revoke a Blob after Firefox has accepted its download. Actual download-creation errors still return failure and release the unused Blob.
+- Unavailable activation storage does not block opening the usable panel, and the restoration limitation is shown in the interface.
+
+These use invented messages and controlled loading/storage faults. They establish the specific regression behavior, not compatibility with every live Slack layout.
 
 ## One-panel interface
 
@@ -39,7 +54,7 @@ Late checkpoint/END messages cannot overwrite a newer or interrupted job. A fail
 
 `tests/entry-smoke.py` temporarily installs the production add-on and clicks its actual toolbar button. It verifies native localization, radios/range keyboard input, channel changes, detached-host restoration, and collection of 2 parent messages with 4 replies while the source document reports `document.hidden === true`.
 
-Each locale also verifies completed-export recovery after reload, a partial download while collection continues, Stop, interrupted-checkpoint recovery, Clear persistence, and reopening the existing Slack panel from the toolbar on another tab. The installed manifest is checked for `scripting`, `downloads`, and `storage`, the single Slack host permission, and the absence of `activeTab`.
+Each locale also verifies completed-export recovery after reload, a partial download while collection continues, Stop, interrupted-checkpoint recovery, Clear persistence, and reopening the existing Slack panel from the toolbar on another tab. A second Slack fixture tab changes the actual controls to 30 messages, current position, and 1200 ms. Reloads prove that minimizing the first tab's stale form and reopening the second tab preserve those newer settings; extension storage is not mocked. The installed manifest is checked for `scripting`, `downloads`, and `storage`, the single Slack host permission, and the absence of `activeTab`.
 
 An isolated local proxy supplies invented content and blocks external traffic. Firefox's message transport, extension storage, locale API, Blob downloads, document visibility, and disk writes remain real. The OS file chooser is replaced by a test picker. The native harness rejects Playwright's patched Firefox because that build alters background-tab visibility; Playwright Firefox is used only for component/collector tests.
 

@@ -7,6 +7,7 @@ const slackChannelURL = /^https:\/\/app\.slack\.com\/client\/([A-Z0-9]+)\/([A-Z0
 const slackClientURL = /^https:\/\/app\.slack\.com\/client\//i;
 const jobKey = "slackExportJob";
 const enabledKey = "slackExportPanelEnabled";
+const preferencesKey = "slackExportPreferences";
 const isActive = (job) => job && ["running", "stopping"].includes(job.state);
 const panelInjections = new Map();
 let mutationQueue = Promise.resolve();
@@ -97,10 +98,11 @@ function validPageId(value) {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{8,100}$/.test(value);
 }
 
-async function ensurePanel(tabId, { focus = false, context = false } = {}) {
+async function ensurePanel(tabId, { focus = false, context = false, activationWarning = "" } = {}) {
   const tab = await browser.tabs.get(tabId);
   if (tab.incognito || !slackChannelURL.test(tab.url || "")) return { ok: false };
   const message = focus ? { type: "SE_SHOW", focus: true } : context ? { type: "SE_CONTEXT_CHANGED" } : { type: "SE_SHOW", focus: false };
+  if (activationWarning) message.activationWarning = activationWarning;
   try {
     const answer = await browser.tabs.sendMessage(tabId, message);
     if (answer?.ok) return { ok: true };
@@ -157,6 +159,35 @@ function checkedOptions(options) {
   return { count: options.count, position: options.position, mode: ["auto", "threads", "questions", "reviews"].includes(options.mode) ? options.mode : "auto", delayMs: Math.min(5000, Math.max(300, Number(options.delayMs) || 500)) };
 }
 
+function safePreferences(value = {}) {
+  return {
+    count: Number.isInteger(value?.count) && value.count >= 1 && value.count <= 1000 ? value.count : 10,
+    position: ["latest", "current"].includes(value?.position) ? value.position : "latest",
+    mode: ["threads", "questions", "reviews"].includes(value?.mode) ? value.mode : "threads",
+    delayMs: Number.isInteger(value?.delayMs) && value.delayMs >= 300 && value.delayMs <= 5000 && value.delayMs % 100 === 0 ? value.delayMs : 500,
+    minimized: value?.minimized === true,
+  };
+}
+
+async function savePreferences(message) {
+  const patch = message.patch === undefined ? {} : message.patch;
+  const valid = {
+    count: value => Number.isInteger(value) && value >= 1 && value <= 1000,
+    position: value => ["latest", "current"].includes(value),
+    mode: value => ["threads", "questions", "reviews"].includes(value),
+    delayMs: value => Number.isInteger(value) && value >= 300 && value <= 5000 && value % 100 === 0,
+    minimized: value => typeof value === "boolean",
+  };
+  if (!patch || typeof patch !== "object" || Array.isArray(patch) || Object.entries(patch).some(([key, value]) => !Object.hasOwn(valid, key) || !valid[key](value))) {
+    throw new Error(t("background_invalid_preferences", "One or more saved settings are invalid."));
+  }
+  const preferences = { ...safePreferences((await browser.storage.local.get(preferencesKey))[preferencesKey]), ...patch };
+  // Each caller sends only fields it changed. Read and merge inside the same
+  // serialized mutation so minimizing an older tab cannot restore old settings.
+  if (Object.keys(patch).length) await browser.storage.local.set({ [preferencesKey]: preferences });
+  return { ok: true, preferences };
+}
+
 function checkedDataset(dataset, job) {
   if (!dataset || dataset.source?.workspace_id !== job.source.workspace_id || dataset.source?.channel_id !== job.source.channel_id || !Array.isArray(dataset.threads) || dataset.threads.length > job.options.count || !Array.isArray(dataset.warnings)) throw new Error(t("background_wrong_dataset", "The saved export does not match this collection."));
   if (JSON.stringify(dataset).length > 150000000) throw new Error(t("background_snapshot_too_large", "This export is too large to save. Stop and download from the Slack panel."));
@@ -173,6 +204,7 @@ async function requireCurrent(message, sender, contentOnly = false) {
 async function handleJobMessage(message, sender) {
   requireTrusted(sender);
   return serialized(async () => {
+    if (message.type === "SE_SAVE_PREFERENCES") return savePreferences(message);
     if (message.type === "SE_GET_JOB") {
       const job = await reconcile(await readJob());
       return { ok: true, job: job && saveError ? { ...job, error: saveError } : job, retryable: Boolean(saveError) };
@@ -233,7 +265,7 @@ browser.action.onClicked.addListener(async (tab) => {
   try {
     let target = slackChannelURL.test(tab.url || "") ? tab : null;
     if (!target) {
-      const job = await serialized(readJob);
+      const job = await serialized(readJob).catch(() => null);
       const candidates = (await browser.tabs.query({})).filter(item => !item.incognito && slackChannelURL.test(item.url || ""));
       target = candidates.find(item => item.id === job?.tabId) || candidates.find(item => item.active) || candidates[0];
     }
@@ -242,14 +274,21 @@ browser.action.onClicked.addListener(async (tab) => {
       await browser.action.setTitle({ tabId: tab.id, title: t("background_open_channel", "Open a Slack channel at app.slack.com, then click again.") });
       return;
     }
-    await serialized(() => browser.storage.local.set({ [enabledKey]: true }));
+    let activationWarning = "";
+    try {
+      await serialized(async () => {
+        if ((await browser.storage.local.get(enabledKey))[enabledKey] !== true) await browser.storage.local.set({ [enabledKey]: true });
+      });
+    } catch (_) {
+      activationWarning = t("background_activation_unsaved", "Automatic panel restoration could not be saved. You can still use this panel; open it with the extension button after reloading Slack.");
+    }
     if (target.id !== tab.id) {
       await browser.tabs.update(target.id, { active: true });
       if (target.windowId != null) await browser.windows.update(target.windowId, { focused: true });
     }
     await browser.action.setBadgeText({ tabId: tab.id, text: "" });
     await browser.action.setTitle({ tabId: tab.id, title: t("background_action_title", "Export Slack threads") });
-    await ensurePanel(target.id, { focus: true });
+    await ensurePanel(target.id, { focus: true, activationWarning });
   } catch (_) {
     await browser.action.setBadgeText({ tabId: tab.id, text: "!" });
     await browser.action.setTitle({ tabId: tab.id, title: t("background_open_failed", "Could not open exporter. Reload Slack and click the extension again.") });
@@ -308,19 +347,24 @@ async function download(message, sender) {
   const mime = "application/json;charset=utf-8";
   const filename = String(message.filename || "slack-export.json").replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^\.+/, "").slice(0, 180) || "slack-export.json";
   const url = URL.createObjectURL(new Blob([message.text], { type: mime }));
+  let id;
   try {
-    const id = await browser.downloads.download({ url, filename, saveAs: true, conflictAction: "uniquify" });
-    pendingDownloads.set(id, url);
-    const [item] = await browser.downloads.search({ id });
-    if (item && item.state !== "in_progress") cleanupDownload(id);
-    return { ok: true, id };
+    id = await browser.downloads.download({ url, filename, saveAs: true, conflictAction: "uniquify" });
   } catch (error) {
     URL.revokeObjectURL(url);
     throw error;
   }
+  pendingDownloads.set(id, url);
+  try {
+    // The terminal event can precede the download promise. This lookup only
+    // handles that cleanup race; its failure must not cancel a started download.
+    const [item] = await browser.downloads.search({ id });
+    if (item && item.state !== "in_progress") cleanupDownload(id);
+  } catch (_) { /* Keep the URL alive for downloads.onChanged to clean up. */ }
+  return { ok: true, id };
 }
 
-const jobMessages = new Set(["SE_RUN_BEGIN", "SE_RUN_CHECKPOINT", "SE_RUN_END", "SE_GET_JOB", "SE_STOP", "SE_CLEAR_JOB"]);
+const jobMessages = new Set(["SE_RUN_BEGIN", "SE_RUN_CHECKPOINT", "SE_RUN_END", "SE_GET_JOB", "SE_STOP", "SE_CLEAR_JOB", "SE_SAVE_PREFERENCES"]);
 browser.runtime.onMessage.addListener((message, sender) => {
   const action = message?.type === "SE_PAGE_READY" ? pageReady : message?.type === "SE_DOWNLOAD" ? download : jobMessages.has(message?.type) ? handleJobMessage : null;
   if (!action) return undefined;
