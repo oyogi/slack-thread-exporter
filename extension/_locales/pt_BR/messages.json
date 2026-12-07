@@ -592,5 +592,8 @@
   },
   "wrongRunTab": {
     "message": "Esta coleta não pertence a esta aba do Slack."
+  },
+  "channelLoading": {
+    "message": "Aguardando o Slack carregar este canal…"
   }
 }

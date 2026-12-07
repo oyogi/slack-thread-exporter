@@ -142,6 +142,21 @@
     return { workspace_id: match?.[1] || null, channel_id: channelId, channel_name: clean(nameNode?.textContent) || null, url };
   }
 
+  // A URL change can precede React replacing the old channel's message list.
+  // In that gap, reading the old list would silently export the wrong channel.
+  function channelReady(doc = document, locationLike = doc.location) {
+    const route = String(locationLike?.href || locationLike || "").match(/\/client\/([A-Z0-9]+)\/([CDG][A-Z0-9]+)/i);
+    if (!route) return false;
+    const expected = route[2];
+    const selected = doc.querySelector('[data-qa="channel-sidebar"]')?.getAttribute('data-qa-channel-sidebar-selected-item-id');
+    if (selected && /^[CDG][A-Z0-9]+$/i.test(selected) && selected !== expected) return false;
+    const list = findChannelList(doc);
+    if (!list || hasLoadingMessages(list)) return false;
+    const ids = messageRows(list).map(row => row.getAttribute("data-msg-channel-id")).filter(Boolean);
+    if (ids.some(id => id !== expected)) return false;
+    return true;
+  }
+
   function textFromNode(root) {
     if (!root) return "";
     const preserved = [];
@@ -341,7 +356,7 @@
   }
 
   globalThis.SlackExportDOM = Object.freeze({
-    SELECTORS, channelContext, findChannelList, findThreadPanel, messageRows, hasLoadingMessages,
+    SELECTORS, channelContext, channelReady, findChannelList, findThreadPanel, messageRows, hasLoadingMessages,
     parseMessage, getReplyButton, getThreadParent, findScrollContainer, textFromNode,
     timestampFor, canonicalTS, parseCount, getExpandButtons, threadReplyCount,
   });

@@ -1,8 +1,15 @@
-# Validation — 1.5.1
+# Validation — 1.5.2
 
 Validated on 2026-12-07. All fixtures, message text, exports, and screenshots are invented. No authenticated Slack workspace, private HTML, credentials, or real exports were used or packaged.
 
-## Results
+## Additional checks in 1.5.2
+
+- **56 unit/regression tests passed** for background routing, stale sender URLs, trusted-page checks, preferences, checkpoints, export format, and localization (Node.js 22).
+- **Synthetic SPA navigation test passed in Chromium**: pushState first changes the route, the old channel is blocked while the list is stale, and two subsequent exports use distinct question/review structures without reload or toolbar reinjection. The test contains invented messages only and runs on `about:blank` with an isolated test-only location adapter.
+- JavaScript syntax checks passed for all changed scripts. The six new PNG icon sizes were inspected visually, and both locale catalogs contain the new loading message.
+- **Not run in this environment:** the authenticated live Slack experience, native Firefox toolbar test, the complete 1.5.1 browser test suite, and `web-ext lint` (Firefox and some npm dependencies were unavailable in the container). Results in the older table below are from the previous 1.5.1 release and must not be presented as newly reverified results.
+
+## Results (carried over from v1.5.1)
 
 | Check | Result |
 | --- | --- |

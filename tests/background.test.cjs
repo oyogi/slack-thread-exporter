@@ -503,12 +503,42 @@ test("missing delay defaults to 500ms and the manifest limits persistent access 
   assert.equal(result.ok, true);
   assert.equal(h.job().options.delayMs, 500);
   assert.equal(manifest.browser_specific_settings.gecko.id, addonId);
-  assert.equal(manifest.version, "1.5.1");
+  assert.equal(manifest.version, "1.5.2");
   assert.equal(manifest.browser_specific_settings.gecko_android, undefined);
   assert.equal(manifest.incognito, "not_allowed");
   assert.deepEqual(manifest.host_permissions, ["https://app.slack.com/*"]);
   assert.deepEqual(manifest.content_scripts, [{ matches: ["https://app.slack.com/client/*"], js: ["bootstrap.js"], run_at: "document_idle" }]);
-  assert.deepEqual(manifest.web_accessible_resources, [{ resources: ["icons/icon-32.png"], matches: ["https://app.slack.com/*"] }]);
+  assert.deepEqual(manifest.web_accessible_resources, [{ resources: ["icons/icon.svg"], matches: ["https://app.slack.com/*"] }]);
+});
+
+
+test("new SPA channel can start without reload when the sender retains the old document URL", async () => {
+  const h = harness({ slackExportPanelEnabled: true });
+  const movedUrl = "https://app.slack.com/client/TEXAMPLE/CNEWCHANNEL";
+  // Chromium/Firefox may retain the original content-script URL even though
+  // the tab's real URL changed via History.pushState().
+  h.tabs.get(7).url = movedUrl;
+  const newSource = { ...source, channel_id: "CNEWCHANNEL", channel_name: "New invented channel", url: movedUrl };
+  const route = await h.send({ type: "SE_ROUTE_CHANGED", pageId: h.pageIds.get(7), route: "/client/TEXAMPLE/CNEWCHANNEL" });
+  assert.equal(route.ok, true, route.error);
+  assert.ok(h.state.tabMessages.some(({message}) => message.type === "SE_CONTEXT_CHANGED"));
+  const begin = await h.send({ type: "SE_RUN_BEGIN", source: newSource, options, pageId: h.pageIds.get(7) }, slackSender);
+  assert.equal(begin.ok, true, begin.error);
+  assert.equal(h.job().source.channel_id, "CNEWCHANNEL");
+  assert.equal(h.state.injection.length, 0);
+  assert.equal(h.state.created.length, 0);
+  const oldSource = await h.send({ type: "SE_RUN_BEGIN", source, options }, slackSender);
+  assert.equal(oldSource.ok, false);
+});
+
+test("a late SPA route notice from a previous page ID cannot inject or change the current panel", async () => {
+  const h = harness({ slackExportPanelEnabled: true });
+  h.pageIds.set(7, "invented-current-page");
+  const stale = await h.send({ type: "SE_ROUTE_CHANGED", pageId: "invented-page-first", route: "/client/TEXAMPLE/COTHER" });
+  assert.equal(stale.ok, true);
+  assert.equal(stale.ignored, true);
+  assert.equal(h.state.injection.length, 0);
+  assert.ok(!h.state.tabMessages.some(({message}) => message.type === "SE_CONTEXT_CHANGED"));
 });
 
 test("bootstrap is idempotent, stays isolated, and never starts collection", async () => {
@@ -518,7 +548,11 @@ test("bootstrap is idempotent, stays isolated, and never starts collection", asy
     onMessage: { addListener(listener) { listeners.push(listener); } },
     async sendMessage(message) { calls.push(structuredClone(message)); return { ok: true, enabled: false }; },
   } };
-  const context = vm.createContext({ browser, crypto, window: { addEventListener(name, callback) { pageEvents.set(name, callback); } } });
+  const location = { pathname: "/client/TEXAMPLE/CEXAMPLE" };
+  let routeTick;
+  const context = vm.createContext({ browser, crypto, location,
+    setInterval(callback, delay) { assert.equal(delay, 500); routeTick = callback; },
+    window: { addEventListener(name, callback) { pageEvents.set(name, callback); } } });
   vm.runInContext(bootstrapScript, context);
   vm.runInContext(bootstrapScript, context);
   assert.equal(calls.length, 1);
@@ -530,5 +564,16 @@ test("bootstrap is idempotent, stays isolated, and never starts collection", asy
   pageEvents.get("pageshow")({ persisted: true });
   assert.equal(calls.length, 2);
   assert.equal(calls[1].pageId, calls[0].pageId);
-  assert.ok(calls.every(call => call.type === "SE_PAGE_READY"));
+  location.pathname = "/client/TEXAMPLE/COTHER";
+  routeTick();
+  routeTick();
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].type, "SE_ROUTE_CHANGED");
+  assert.equal(calls[2].route, "/client/TEXAMPLE/COTHER");
+  assert.equal(calls[2].pageId, calls[0].pageId);
+  assert.equal(pageEvents.has("popstate"), true);
+  assert.equal(pageEvents.has("hashchange"), true);
+  // Thread query changes do not need an injection or route notification.
+  routeTick();
+  assert.equal(calls.length, 3);
 });

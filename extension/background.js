@@ -148,8 +148,26 @@ async function pageReady(message, sender) {
   return { ok: true, enabled };
 }
 
-function sourceFor(sender, source) {
-  const match = String(sender.url || "").match(slackChannelURL);
+async function routeChanged(message, sender) {
+  if (!isSlackClientSender(sender) || !validPageId(message.pageId)) throw new Error(t("background_open_exporter", "Open the exporter to use this action."));
+  // A stale route notification must not wake the previous document.
+  let current;
+  try { current = await browser.tabs.sendMessage(sender.tab.id, { type: "SE_PAGE_ID" }); }
+  catch (_) { return { ok: true, ignored: true }; }
+  if (!current?.ok || current.pageId !== message.pageId) return { ok: true, ignored: true };
+  if ((await browser.storage.local.get(enabledKey))[enabledKey] !== true) return { ok: true, enabled: false };
+  // The panel exists in the same Slack document across SPA navigation. Retry
+  // its setup only if the listener disappeared, without opening a new tab.
+  try { return await ensurePanel(sender.tab.id, { context: true }); }
+  catch (_) { return { ok: false }; }
+}
+
+async function sourceFor(sender, source) {
+  // Firefox keeps a content script alive while Slack navigates between channels
+  // with History.pushState(). sender.url can describe the original document;
+  // tabs.get() verifies the actual URL visible in this tab at BEGIN time.
+  const tab = await browser.tabs.get(sender.tab.id);
+  const match = String(tab.url || "").match(slackChannelURL);
   if (!match || source?.workspace_id !== match[1] || source?.channel_id !== match[2]) throw new Error(t("background_channel_changed", "The channel changed. Open the exporter in the desired channel again."));
   return { workspace_id: match[1], channel_id: match[2], channel_name: String(source.channel_name || "").slice(0, 200), url: "https://app.slack.com/client/" + match[1] + "/" + match[2] };
 }
@@ -212,7 +230,7 @@ async function handleJobMessage(message, sender) {
     if (message.type === "SE_RUN_BEGIN") {
       if (!isSlackSender(sender)) throw new Error(t("background_start_in_slack", "Start collection from a Slack channel."));
       if (isActive(await reconcile(await readJob()))) throw new Error(t("background_already_running", "Another export is running. Stop it in the panel or wait for it to finish."));
-      const source = sourceFor(sender, message.source);
+      const source = await sourceFor(sender, message.source);
       const options = checkedOptions(message.options);
       const job = await writeJob({ id: crypto.randomUUID(), tabId: sender.tab.id, pageId: validPageId(message.pageId) ? message.pageId : null, source, options, state: "running", dataset: null, progress: null, startedAt: new Date().toISOString() });
       return { ok: true, runId: job.id };
@@ -366,7 +384,7 @@ async function download(message, sender) {
 
 const jobMessages = new Set(["SE_RUN_BEGIN", "SE_RUN_CHECKPOINT", "SE_RUN_END", "SE_GET_JOB", "SE_STOP", "SE_CLEAR_JOB", "SE_SAVE_PREFERENCES"]);
 browser.runtime.onMessage.addListener((message, sender) => {
-  const action = message?.type === "SE_PAGE_READY" ? pageReady : message?.type === "SE_DOWNLOAD" ? download : jobMessages.has(message?.type) ? handleJobMessage : null;
+  const action = message?.type === "SE_PAGE_READY" ? pageReady : message?.type === "SE_ROUTE_CHANGED" ? routeChanged : message?.type === "SE_DOWNLOAD" ? download : jobMessages.has(message?.type) ? handleJobMessage : null;
   if (!action) return undefined;
   return action(message, sender).catch((error) => ({ ok: false, error: String(error.message || error) }));
 });

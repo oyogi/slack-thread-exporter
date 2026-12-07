@@ -1,4 +1,4 @@
-# Slack Thread Exporter — 1.5.1
+# Slack Thread Exporter — 1.5.2
 
 [Português](README.md)
 
@@ -22,7 +22,7 @@ This temporary installation ends when Firefox restarts. Permanent installation r
 - Follow everything inside the Slack panel, without opening another page. The default wait is **500 ms**, adjustable with a slider.
 - Download a partial result during collection or stop at any time. **Download export** opens **Save As** so you can choose the folder.
 
-The panel follows channel changes and returns after reloading Slack. Open it once from the extension button; collection never starts automatically. Changing channels during a collection stops it and preserves the partial result. You can use other tabs while the original Slack tab remains open on the same channel.
+The panel detects internal channel navigation without reloading and waits for the new channel to load before collecting. The panel follows channel changes and returns after reloading Slack. Open it once from the extension button; collection never starts automatically. Changing channels during a collection stops it and preserves the partial result. You can use other tabs while the original Slack tab remains open on the same channel.
 
 ## Data and limitations
 

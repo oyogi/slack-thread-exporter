@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Channel messages export">
+  <!-- An original multicolor channel mark, not the Slack corporate logo. -->
+  <rect x="3" y="3" width="122" height="122" rx="27" fill="#4a154b"/>
+  <g fill="none" stroke-linecap="round" stroke-width="13">
+    <path d="M39 26v59" stroke="#36c5f0"/>
+    <path d="M65 26v59" stroke="#2eb67d"/>
+    <path d="M23 46h60" stroke="#e01e5a"/>
+    <path d="M23 70h60" stroke="#ecb22e"/>
+  </g>
+  <circle cx="92" cy="91" r="27" fill="#fff"/>
+  <g fill="none" stroke="#4a154b" stroke-linecap="round" stroke-linejoin="round" stroke-width="6">
+    <path d="M92 75v22m-11-11 11 11 11-11"/>
+    <path d="M80 106h24"/>
+  </g>
+</svg>

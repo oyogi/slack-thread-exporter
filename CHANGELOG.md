@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.2
+
+- Detect Slack channel switches made with `history.pushState()` without reopening the add-on or reloading the tab.
+- Verify the live channel URL when starting a run, even if Firefox retains an older content-script sender URL.
+- Disable collection while the new channel is still displaying the previous channel's rows or loading placeholders, preventing wrong-channel exports.
+- Redesign the add-on icon as an original multicolor channel mark with a download arrow, with SVG source and clear raster sizes.
+- Add regression tests for route notifications, stale document identifiers, and a browser simulation that exports from both channel types without reloading.
+
 ## 1.5.1
 
 - Wait for pending channel messages before fixing the starting point or choosing the next parent; a bounded timeout keeps captured data and reports incomplete loading instead of silently skipping messages.

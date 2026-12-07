@@ -1,6 +1,6 @@
 {
   "name": "slack-thread-exporter",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "license": "MIT",
   "private": true,
   "description": "Local Firefox extension for exporting Slack parent messages and their replies.",
@@ -11,7 +11,8 @@
     "test:ui": "node tests/ui-smoke.cjs",
     "test:entry": "python3 tests/entry-smoke.py",
     "lint": "web-ext lint --source-dir extension",
-    "build": "python3 scripts/package.py"
+    "build": "python3 scripts/package.py",
+    "test:spa": "node tests/spa-smoke.cjs"
   },
   "devDependencies": {
     "playwright": "1.62.1",

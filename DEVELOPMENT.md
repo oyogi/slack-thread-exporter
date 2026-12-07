@@ -9,6 +9,7 @@ npm ci
 npx playwright install firefox
 npm test
 npm run test:ui
+npm run test:spa # synthetic pushState channel switching (Chromium)
 npm run lint
 python3 -m pip install -r tests/requirements-entry.txt
 npm run test:entry

@@ -1,4 +1,4 @@
-# Slack Thread Exporter — 1.5.1
+# Slack Thread Exporter — 1.5.2
 
 [English](README.en.md)
 
@@ -22,7 +22,7 @@ A instalação é temporária e termina ao reiniciar o Firefox. Uma instalação
 - Acompanhe tudo no painel do Slack, sem abrir outra página. O intervalo padrão é **500 ms**, ajustável pelo controle deslizante.
 - Baixe o parcial durante a coleta ou pare quando quiser. **Baixar exportação** abre **Salvar como**, onde você escolhe a pasta.
 
-O painel acompanha a troca de canal e volta após recarregar o Slack. A primeira abertura é pelo botão da extensão; nenhuma coleta começa automaticamente. Durante uma coleta, mudar de canal encerra o trabalho e preserva o parcial. Você pode usar outras abas mantendo a aba de origem aberta no mesmo canal.
+O painel detecta navegação interna entre canais sem recarregar a página e aguarda o novo canal terminar de carregar antes de coletar. O painel acompanha a troca de canal e volta após recarregar o Slack. A primeira abertura é pelo botão da extensão; nenhuma coleta começa automaticamente. Durante uma coleta, mudar de canal encerra o trabalho e preserva o parcial. Você pode usar outras abas mantendo a aba de origem aberta no mesmo canal.
 
 ## Dados e limites
 

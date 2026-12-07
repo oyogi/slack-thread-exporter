@@ -592,5 +592,8 @@
   },
   "wrongRunTab": {
     "message": "This collection does not belong to this Slack tab."
+  },
+  "channelLoading": {
+    "message": "Waiting for Slack to load this channel…"
   }
 }

@@ -107,8 +107,9 @@
   const $ = selector => { if (!nodes.has(selector)) nodes.set(selector, shadow.querySelector(selector)); return nodes.get(selector); };
   const panel = $(".panel");
   const form = $("#form");
-  if (api?.runtime?.getURL) { $("#brand-icon").src = api.runtime.getURL("icons/icon-32.png"); $("#brand-icon").hidden = false; }
+  if (api?.runtime?.getURL) { $("#brand-icon").src = api.runtime.getURL("icons/icon.svg"); $("#brand-icon").hidden = false; }
   let context = null;
+  let contextReady = false;
   let detectedMode = "threads";
   let job = null;
   let recovered = false;
@@ -196,11 +197,11 @@
     panel.dataset.state = isActive ? stopping ? "stopping" : "running" : job ? hasData ? partial ? "partial" : "complete" : "empty" : warnings.size ? "error" : "idle";
     $("#settings").disabled = isActive || clearing;
     $("#form").hidden = isActive;
-    $("#start").disabled = !context?.channel_id || clearing;
+    $("#start").disabled = !context?.channel_id || !contextReady || clearing;
     $("#mode-field").hidden = known;
     $("#mode-note").hidden = !known;
     text("#mode-note", detectedMode === "questions" ? t("modeQuestions", "Questions + answers") : detectedMode === "reviews" ? t("modeReviews", "Tasks + review feedback") : "");
-    text("#source", context?.channel_name || context?.channel_id || t("openSlackChannel", "Open a Slack channel."));
+    text("#source", (contextReady ? context?.channel_name : context?.channel_id) || context?.channel_id || t("openSlackChannel", "Open a Slack channel."));
     text("#start", hasData ? t("collectAgain", "Collect again") : t("collect", "Collect"));
     $("#start").classList.toggle("primary", !hasData);
     $("#run-actions").hidden = !isActive;
@@ -232,6 +233,7 @@
     else if (job && !hasData) status = t("noMessagesCollected", "No messages collected.");
     else if (job?.dataset?.status === "stopped") status = t("stoppedReady", "Stopped. Captured messages are ready.");
     else if (hasData) status = partial ? t("partialReady", "Partial export ready.") : recovered ? t("recoveredReady", "Recovered export. Ready to download.") : t("panelReady", "Ready to download.");
+    else if (context?.channel_id && !contextReady) status = t("channelLoading", "Waiting for Slack to load this channel…");
     if (!isActive && downloading) status = t("requestingDownload", "Preparing download…");
     else if (actionMessage) status = actionMessage;
     text("#status", status);
@@ -266,6 +268,7 @@
     let current = null;
     try { current = globalThis.SlackExportDOM.channelContext(document, location); } catch (_) { /* A temporarily missing Slack view is reported on collection. */ }
     context = current;
+    contextReady = Boolean(current?.channel_id && globalThis.SlackExportDOM.channelReady(document, location));
     detectedMode = format.resolveMode(current?.channel_id, "auto");
     if (run && !sameChannel(run.source, current)) stopRun("channel_changed");
     render();
@@ -369,6 +372,7 @@
     if (active() || clearing || !form.reportValidity()) return;
     refreshContext();
     if (!context?.channel_id) { actionMessage = t("openChannelToCollect", "Open a Slack channel to collect messages."); render(); return; }
+    if (!contextReady) { actionMessage = t("channelLoading", "Waiting for Slack to load this channel…"); render(); return; }
     const options = optionsFromForm();
     if (!Number.isInteger(options.count) || options.count < 1 || options.count > 1000 || !["latest", "current"].includes(options.position) || !Number.isInteger(options.delayMs) || options.delayMs < 300 || options.delayMs > 5000 || options.delayMs % 100 !== 0) {
       actionMessage = t("invalidOptions", "Choose 1–1,000 messages and a wait of 300–5,000 ms."); render(); return;
