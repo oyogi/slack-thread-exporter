@@ -11,6 +11,8 @@ __pycache__/
 *.log
 *.zip
 *.bundle
+*.xpi
+web-ext-artifacts/
 
 # Slack exports, input snapshots, browser profiles, and credentials stay local.
 exports/
@@ -21,7 +23,6 @@ snapshots/
 private/
 profiles/
 *.html
-!extension/monitor.html
 .env
 .env.*
 *.pem

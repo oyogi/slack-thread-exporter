@@ -24,7 +24,7 @@
     "message": "Export Slack threads"
   },
   "background_already_running": {
-    "message": "Another export is running. Open progress to stop or finish it first."
+    "message": "Another export is running. Stop it in the panel or wait for it to finish."
   },
   "background_browser_restarted": {
     "message": "Firefox restarted. Only the last saved progress was recovered; collection did not restart automatically."
@@ -33,7 +33,7 @@
     "message": "The channel changed. Open the exporter in the desired channel again."
   },
   "background_collecting_title": {
-    "message": "Slack export is collecting — open progress"
+    "message": "Slack export is collecting — open panel"
   },
   "background_collector_lost": {
     "message": "The collector is no longer available. Only the last saved progress was recovered; collection did not continue."
@@ -78,7 +78,7 @@
     "message": "This export is too large to save. Stop and download from the Slack panel."
   },
   "background_stale_run": {
-    "message": "This collection has changed. Reopen progress to see the latest export."
+    "message": "This collection has changed. Reopen the panel to see the latest export."
   },
   "background_start_failed": {
     "message": "Collection could not start."
@@ -212,6 +212,9 @@
   "collector_seeking_latest": {
     "message": "Moving to the latest messages…"
   },
+  "collector_source_reloaded": {
+    "message": "The Slack page was reloaded or left. Collection stopped; captured messages were kept."
+  },
   "collector_stopped": {
     "message": "Stopped by you; collected messages were kept."
   },
@@ -253,6 +256,9 @@
   },
   "currentThenOlder": {
     "message": "Current position, then older"
+  },
+  "delayValue": {
+    "message": "$1 ms"
   },
   "downloadCouldNotStart": {
     "message": "The download could not be started."
@@ -344,6 +350,9 @@
   "latestThenOlder": {
     "message": "Latest messages, then older"
   },
+  "loadingDelay": {
+    "message": "Loading delay"
+  },
   "loadingOptions": {
     "message": "Loading options"
   },
@@ -432,19 +441,34 @@
     "message": "Opening Slack tab…"
   },
   "otherRunActive": {
-    "message": "A collection is running in another Slack tab. Open progress to follow it."
+    "message": "A collection is running in another Slack tab. You can follow or stop it here."
   },
   "panelReady": {
     "message": "Ready to download."
   },
   "panelRunHint": {
-    "message": "Keep Slack open. Progress opens in another tab; your last export stays saved locally."
+    "message": "Keep this Slack tab open. Your latest export is saved only on this device."
   },
   "partialReady": {
     "message": "Partial export ready."
   },
   "partialTextWarning": {
     "message": "Some text could not be collected. Details will be included in the export."
+  },
+  "positionCurrent": {
+    "message": "Current position"
+  },
+  "positionLatest": {
+    "message": "Latest"
+  },
+  "positionOlderHint": {
+    "message": "Continue toward older messages."
+  },
+  "preferencesLoadFailed": {
+    "message": "Saved settings are unavailable; the defaults are ready to use. $1"
+  },
+  "preferencesSaveFailed": {
+    "message": "Your settings could not be saved. You can still collect messages. $1"
   },
   "preparingCollection": {
     "message": "Preparing collection…"
@@ -530,6 +554,15 @@
   "structureLabel": {
     "message": "Structure"
   },
+  "structureQuestions": {
+    "message": "Questions"
+  },
+  "structureReviews": {
+    "message": "Reviews"
+  },
+  "structureThreads": {
+    "message": "Threads"
+  },
   "threadSummary": {
     "message": "$1 / $2 threads · $3 replies"
   },
@@ -547,8 +580,5 @@
   },
   "wrongRunTab": {
     "message": "This collection does not belong to this Slack tab."
-  },
-  "collector_source_reloaded": {
-    "message": "The Slack page was reloaded or left. Collection stopped; captured messages were kept."
   }
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Create an installable Firefox ZIP and a source ZIP; never include user data."""
+"""Create reproducible Firefox, source, and AMO submission ZIPs from project files."""
 from pathlib import Path
+import hashlib
 import json
 import re
 import subprocess
@@ -13,9 +14,9 @@ OUTPUT = ROOT / "dist"
 
 def source_files():
     """Use the reviewed Git index when present; exclude generated/user files."""
-    allowed_roots = {"extension", "tests", "scripts", "examples"}
-    allowed_top = {".gitignore", "README.md", "README.en.md", "LICENSE", "DEVELOPMENT.md", "VALIDATION.md", "CHANGELOG.md", "package.json", "package-lock.json"}
-    allowed_suffixes = {".js", ".cjs", ".py", ".svg", ".json", ".md", ".txt", ".html", ".css"}
+    allowed_roots = {"extension", "tests", "scripts", "examples", "publishing"}
+    allowed_top = {".gitignore", "README.md", "README.en.md", "LICENSE", "DEVELOPMENT.md", "VALIDATION.md", "CHANGELOG.md", "PRIVACY.md", "PUBLISHING.md", "package.json", "package-lock.json"}
+    allowed_suffixes = {".js", ".cjs", ".py", ".svg", ".png", ".json", ".md", ".txt"}
     if (ROOT / ".git").exists():
         names = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
         candidates = [ROOT / name for name in names if name]
@@ -29,12 +30,31 @@ def source_files():
         if str(relative) in allowed_top:
             files.append(file)
         elif relative.parts[0] in allowed_roots and file.suffix in allowed_suffixes:
-            if file.suffix in {".html", ".css"} and str(relative) not in {"extension/monitor.html", "extension/monitor.css"}:
+            if file.suffix == ".png" and relative.parts[:2] not in {("extension", "icons"), ("publishing", "assets")}:
                 continue
             if any(part.startswith(".") or part in {"__pycache__", "node_modules", "test-artifacts", "exports", "snapshots", "private"} for part in relative.parts):
                 continue
             files.append(file)
     return sorted(files)
+
+
+def write_archive(destination, entries):
+    """Fix timestamps, order, and file modes so filesystem metadata cannot leak."""
+    with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        seen = set()
+        for file, archive_name in sorted(entries, key=lambda entry: str(entry[1])):
+            name = str(archive_name).replace("\\", "/")
+            if name in seen or name.startswith("/") or ".." in Path(name).parts:
+                raise ValueError(f"Invalid or duplicate archive path: {name}")
+            seen.add(name)
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, file.read_bytes(), compresslevel=9)
+    with zipfile.ZipFile(destination) as archive:
+        if archive.testzip() is not None:
+            raise ValueError(f"Corrupt archive: {destination.name}")
 
 
 def main():
@@ -48,22 +68,26 @@ def main():
     version = manifest["version"]
     assert re.fullmatch(r"\d+\.\d+\.\d+", version)
     sources = source_files()
+    if EXTENSION / "manifest.json" not in sources:
+        raise ValueError("manifest.json is missing from the source list; review and add new files to Git before packaging.")
     OUTPUT.mkdir(exist_ok=True)
     addon = OUTPUT / f"slack-thread-exporter-firefox-v{version}.zip"
-    with zipfile.ZipFile(addon, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for file in sources:
-            if file.is_relative_to(EXTENSION):
-                archive.write(file, file.relative_to(EXTENSION))
-        for name in ("README.md", "README.en.md", "LICENSE", "DEVELOPMENT.md", "VALIDATION.md", "CHANGELOG.md"):
-            archive.write(ROOT / name, name)
+    addon_entries = [(file, file.relative_to(EXTENSION)) for file in sources if file.is_relative_to(EXTENSION)]
+    addon_entries.append((ROOT / "LICENSE", "LICENSE"))
+    write_archive(addon, addon_entries)
     source = OUTPUT / f"slack-thread-exporter-source-v{version}.zip"
-    with zipfile.ZipFile(source, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for file in sources:
-            archive.write(file, Path("slack-thread-exporter") / file.relative_to(ROOT))
-    for file in (addon, source):
-        with zipfile.ZipFile(file) as archive:
-            assert archive.testzip() is None
-        print(f"{file.name}: {file.stat().st_size:,} bytes")
+    write_archive(source, [(file, Path("slack-thread-exporter") / file.relative_to(ROOT)) for file in sources])
+    submission = OUTPUT / f"slack-thread-exporter-amo-v{version}.zip"
+    submission_entries = [(addon, addon.name), (source, source.name)]
+    submission_entries.extend((ROOT / name, name) for name in ("PUBLISHING.md", "PRIVACY.md", "LICENSE", "VALIDATION.md"))
+    submission_entries.extend((file, file.relative_to(ROOT)) for file in sources if file.is_relative_to(ROOT / "publishing"))
+    write_archive(submission, submission_entries)
+    hashes = []
+    for file in (addon, source, submission):
+        checksum = hashlib.sha256(file.read_bytes()).hexdigest()
+        hashes.append(f"{checksum}  {file.name}")
+        print(f"{file.name}: {file.stat().st_size:,} bytes; sha256 {checksum}")
+    (OUTPUT / "SHA256SUMS.txt").write_text("\n".join(hashes) + "\n")
 
 
 if __name__ == "__main__":

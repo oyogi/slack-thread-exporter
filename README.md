@@ -1,4 +1,4 @@
-# Slack Thread Exporter — 1.4.0
+# Slack Thread Exporter — 1.5.0
 
 [English](README.en.md)
 
@@ -19,20 +19,20 @@ A instalação é temporária e termina ao reiniciar o Firefox. Uma instalação
 
 - Escolha de **1 a 1.000 mensagens principais**; o padrão é **10**. As respostas não contam nesse limite.
 - Use **Últimas mensagens** (padrão) ou **Posição atual**, para começar no trecho visível e coletar mensagens anteriores.
-- Inicie a coleta e acompanhe o progresso na aba que abrir. Mantenha a aba original do Slack no mesmo canal e o Firefox aberto; você pode usar outras abas.
-- Pare quando quiser e baixe o resultado parcial. **Baixar exportação** abre **Salvar como**, onde você escolhe a pasta.
+- Acompanhe tudo no painel do Slack, sem abrir outra página. O intervalo padrão é **500 ms**, ajustável pelo controle deslizante.
+- Baixe o parcial durante a coleta ou pare quando quiser. **Baixar exportação** abre **Salvar como**, onde você escolhe a pasta.
 
-O painel fica junto às bordas superior e direita da página. A estrutura de perguntas ou revisões é detectada nos canais configurados. Os textos originais são preservados, sem tradução automática.
+O painel acompanha a troca de canal e volta após recarregar o Slack. A primeira abertura é pelo botão da extensão; nenhuma coleta começa automaticamente. Durante uma coleta, mudar de canal encerra o trabalho e preserva o parcial. Você pode usar outras abas mantendo a aba de origem aberta no mesmo canal.
 
 ## Dados e limites
 
 A coleta e os downloads ficam no dispositivo. Apenas o último checkpoint é mantido no armazenamento local da extensão; uma nova coleta o substitui. É possível recuperá-lo após fechar ou recarregar a aba do Slack, mas não dependa disso após remover ou reinstalar a extensão.
 
-A extensão não envia exportações ao GitHub ou a um LLM, nem precisa de tokens da API do Slack. Ela lê somente o conteúdo que a interface consegue carregar: não baixa anexos e marca resultados incompletos. Mudanças no Slack ou suspensão da aba podem interromper a coleta.
+A permissão de site fica restrita a `app.slack.com`. A extensão não envia exportações ao GitHub ou a um LLM, nem precisa de tokens do Slack. Lê o conteúdo carregável pela interface, não baixa anexos e identifica resultados incompletos. Veja a [política de privacidade](PRIVACY.md).
 
 ## Desenvolvimento
 
-Consulte [DEVELOPMENT.md](DEVELOPMENT.md) para arquitetura, formato JSON e comandos de testes; [VALIDATION.md](VALIDATION.md) registra a cobertura e suas limitações. Os [exemplos](examples/) usam somente dados fictícios.
+Consulte [DEVELOPMENT.md](DEVELOPMENT.md), os [testes realizados](VALIDATION.md) e o [guia de publicação na Mozilla](PUBLISHING.md). A versão ainda precisa ser enviada e assinada pela Mozilla. Os [exemplos](examples/) são fictícios.
 
 ## Licença
 

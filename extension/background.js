@@ -4,12 +4,13 @@ const t = (key, fallback, values = []) => globalThis.SlackExportI18n?.t(key, fal
 
 const pendingDownloads = new Map();
 const slackChannelURL = /^https:\/\/app\.slack\.com\/client\/([A-Z0-9]+)\/([A-Z0-9]+)(?:[/?#]|$)/i;
+const slackClientURL = /^https:\/\/app\.slack\.com\/client\//i;
 const jobKey = "slackExportJob";
-const monitorURL = browser.runtime.getURL("monitor.html");
+const enabledKey = "slackExportPanelEnabled";
 const isActive = (job) => job && ["running", "stopping"].includes(job.state);
+const panelInjections = new Map();
 let mutationQueue = Promise.resolve();
 let saveError = null;
-let monitorOpening = null;
 
 // storage.local survives the event page being unloaded; serialize live writes.
 function serialized(task) {
@@ -19,15 +20,15 @@ function serialized(task) {
 }
 
 function isSlackSender(sender) {
-  return sender.id === browser.runtime.id && sender.tab && sender.frameId === 0 && slackChannelURL.test(sender.url || "");
+  return isSlackClientSender(sender) && slackChannelURL.test(sender.url || "");
 }
 
-function isMonitorSender(sender) {
-  return sender.id === browser.runtime.id && String(sender.url || "").split(/[?#]/)[0] === monitorURL;
+function isSlackClientSender(sender) {
+  return sender?.id === browser.runtime.id && sender.tab && !sender.tab.incognito && sender.frameId === 0 && slackClientURL.test(sender.url || "");
 }
 
 function requireTrusted(sender) {
-  if (!isSlackSender(sender) && !isMonitorSender(sender)) throw new Error(t("background_open_exporter", "Open the exporter to use this action."));
+  if (!isSlackClientSender(sender)) throw new Error(t("background_open_exporter", "Open the exporter to use this action."));
 }
 
 async function readJob() { return (await browser.storage.local.get(jobKey))[jobKey] || null; }
@@ -37,7 +38,7 @@ async function badge(job) {
   const text = isActive(job) ? String(count || "…") : count ? "✓" : "";
   try {
     await browser.action.setBadgeText({ text });
-    await browser.action.setTitle({ title: isActive(job) ? t("background_collecting_title", "Slack export is collecting — open progress") : count ? t("background_saved_title", "Slack export saved on this device") : t("background_action_title", "Export Slack threads") });
+    await browser.action.setTitle({ title: isActive(job) ? t("background_collecting_title", "Slack export is collecting — open panel") : count ? t("background_saved_title", "Slack export saved on this device") : t("background_action_title", "Export Slack threads") });
   } catch (_) { /* A badge failure must not lose the saved export. */ }
 }
 
@@ -74,38 +75,75 @@ async function interrupt(job, reason) {
   const recovered = { ...job, state: "interrupted", dataset, error: note };
   try { return await writeJob(recovered); }
   catch (error) {
-    // Even if the disk is full, let the monitor download the durable snapshot.
+    // Even if the disk is full, let the panel download the durable snapshot.
     return { ...recovered, error: note + "\n" + error.message };
   }
 }
 
-async function reconcile(job) {
+async function reconcile(job, { force = false, missingReason = "collector_unavailable" } = {}) {
   if (!isActive(job)) return job;
   try { await browser.tabs.get(job.tabId); }
   catch (_) { return interrupt(job, "source_tab_closed"); }
   // BEGIN returns before the panel assigns its run ID.
-  if (Date.now() - Date.parse(job.startedAt) < 3000) return job;
+  if (!force && Date.now() - Date.parse(job.startedAt) < 3000) return job;
   try {
     const reply = await browser.tabs.sendMessage(job.tabId, { type: "SE_RUN_STATUS", runId: job.id });
     if (reply?.ok && reply.runId === job.id && reply.running) return job;
   } catch (_) { /* Reloaded/discarded tabs have no content listener. */ }
-  return interrupt(job, "collector_unavailable");
+  return interrupt(job, missingReason);
 }
 
-function openMonitor() {
-  if (monitorOpening) return monitorOpening;
-  monitorOpening = (async () => {
-    // Own extension URLs are visible without requesting browsing-history access.
-    const tab = (await browser.tabs.query({})).find((item) => item.url === monitorURL);
-    if (tab) {
-      await browser.tabs.update(tab.id, { active: true });
-      if (tab.windowId != null) await browser.windows.update(tab.windowId, { focused: true });
-    } else {
-      await browser.tabs.create({ url: monitorURL, active: true });
+function validPageId(value) {
+  return typeof value === "string" && /^[a-zA-Z0-9_-]{8,100}$/.test(value);
+}
+
+async function ensurePanel(tabId, { focus = false, context = false } = {}) {
+  const tab = await browser.tabs.get(tabId);
+  if (tab.incognito || !slackChannelURL.test(tab.url || "")) return { ok: false };
+  const message = focus ? { type: "SE_SHOW", focus: true } : context ? { type: "SE_CONTEXT_CHANGED" } : { type: "SE_SHOW", focus: false };
+  try {
+    const answer = await browser.tabs.sendMessage(tabId, message);
+    if (answer?.ok) return { ok: true };
+  } catch (_) { /* Inject only when this document has no panel listener. */ }
+  let injection = panelInjections.get(tabId);
+  if (!injection) {
+    injection = (async () => {
+      // All initial injections are quiet. Explicit toolbar activation focuses
+      // only after every script is ready, including when it joins an autoload.
+      await browser.scripting.executeScript({ target: { tabId }, func: () => { globalThis.__SlackExportAutoload = true; } });
+      const results = await browser.scripting.executeScript({
+        target: { tabId },
+        files: ["bootstrap.js", "i18n.js", "dom.js", "export.js", "collector.js", "checkpoints.js", "jobs.js", "panel.js"],
+      });
+      if (results.some(entry => entry.error)) throw new Error(t("background_inject_failed", "Could not inject the exporter."));
+    })().finally(() => { if (panelInjections.get(tabId) === injection) panelInjections.delete(tabId); });
+    panelInjections.set(tabId, injection);
+  }
+  await injection;
+  const answer = await browser.tabs.sendMessage(tabId, message);
+  if (!answer?.ok) throw new Error(t("background_inject_failed", "Could not inject the exporter."));
+  return { ok: true };
+}
+
+async function pageReady(message, sender) {
+  if (!isSlackClientSender(sender) || !validPageId(message.pageId)) throw new Error(t("background_open_exporter", "Open the exporter to use this action."));
+  const tabId = sender.tab.id;
+  const enabled = await serialized(async () => {
+    // A delayed READY from an old document must not interrupt a newer run.
+    const current = await browser.tabs.sendMessage(tabId, { type: "SE_PAGE_ID" });
+    if (!current?.ok || current.pageId !== message.pageId) return false;
+    const job = await readJob();
+    if (isActive(job) && job.tabId === tabId) {
+      if (job.pageId && job.pageId !== message.pageId) await interrupt(job, "source_tab_reloaded");
+      else if (!job.pageId) await reconcile(job, { force: true, missingReason: "source_tab_reloaded" });
     }
-    return { ok: true };
-  })().finally(() => { monitorOpening = null; });
-  return monitorOpening;
+    return (await browser.storage.local.get(enabledKey))[enabledKey] === true;
+  });
+  if (enabled) {
+    try { await ensurePanel(tabId); }
+    catch (_) { await ensurePanel(tabId); } // A reload may have ended an older injection.
+  }
+  return { ok: true, enabled };
 }
 
 function sourceFor(sender, source) {
@@ -116,7 +154,7 @@ function sourceFor(sender, source) {
 
 function checkedOptions(options) {
   if (!Number.isInteger(options?.count) || options.count < 1 || options.count > 1000 || !["latest", "current"].includes(options.position)) throw new Error(t("background_invalid_options", "Choose 1–1,000 messages and a starting point."));
-  return { count: options.count, position: options.position, mode: ["auto", "threads", "questions", "reviews"].includes(options.mode) ? options.mode : "auto", delayMs: Math.min(5000, Math.max(300, Number(options.delayMs) || 900)) };
+  return { count: options.count, position: options.position, mode: ["auto", "threads", "questions", "reviews"].includes(options.mode) ? options.mode : "auto", delayMs: Math.min(5000, Math.max(300, Number(options.delayMs) || 500)) };
 }
 
 function checkedDataset(dataset, job) {
@@ -127,14 +165,13 @@ function checkedDataset(dataset, job) {
 
 async function requireCurrent(message, sender, contentOnly = false) {
   const job = await readJob();
-  if (!job || message.runId !== job.id) throw new Error(t("background_stale_run", "This collection has changed. Reopen progress to see the latest export."));
-  if (contentOnly && (!isSlackSender(sender) || sender.tab.id !== job.tabId || !isActive(job))) throw new Error(t("background_inactive_collector", "This collector is no longer active."));
+  if (!job || message.runId !== job.id) throw new Error(t("background_stale_run", "This collection has changed. Reopen the panel to see the latest export."));
+  if (contentOnly && (!isSlackClientSender(sender) || sender.tab.id !== job.tabId || !isActive(job))) throw new Error(t("background_inactive_collector", "This collector is no longer active."));
   return job;
 }
 
 async function handleJobMessage(message, sender) {
   requireTrusted(sender);
-  if (message.type === "SE_OPEN_MONITOR") return openMonitor();
   return serialized(async () => {
     if (message.type === "SE_GET_JOB") {
       const job = await reconcile(await readJob());
@@ -142,10 +179,10 @@ async function handleJobMessage(message, sender) {
     }
     if (message.type === "SE_RUN_BEGIN") {
       if (!isSlackSender(sender)) throw new Error(t("background_start_in_slack", "Start collection from a Slack channel."));
-      if (isActive(await reconcile(await readJob()))) throw new Error(t("background_already_running", "Another export is running. Open progress to stop or finish it first."));
+      if (isActive(await reconcile(await readJob()))) throw new Error(t("background_already_running", "Another export is running. Stop it in the panel or wait for it to finish."));
       const source = sourceFor(sender, message.source);
       const options = checkedOptions(message.options);
-      const job = await writeJob({ id: crypto.randomUUID(), tabId: sender.tab.id, source, options, state: "running", dataset: null, progress: null, startedAt: new Date().toISOString() });
+      const job = await writeJob({ id: crypto.randomUUID(), tabId: sender.tab.id, pageId: validPageId(message.pageId) ? message.pageId : null, source, options, state: "running", dataset: null, progress: null, startedAt: new Date().toISOString() });
       return { ok: true, runId: job.id };
     }
     if (["SE_RUN_CHECKPOINT", "SE_RUN_END"].includes(message.type)) {
@@ -154,9 +191,16 @@ async function handleJobMessage(message, sender) {
       let dataset = message.dataset ? checkedDataset(message.dataset, job) : job.dataset;
       if (!final && !dataset) throw new Error(t("background_no_progress", "No progress to save yet."));
       if (!final) dataset = { ...dataset, status: "partial", stop_reason: "in_progress" };
-      const error = final && !message.dataset ? String(message.error || message.progress?.detail || t("background_start_failed", "Collection could not start.")) : null;
+      let error = final && !message.dataset ? String(message.error || message.progress?.detail || t("background_start_failed", "Collection could not start.")) : null;
       if (error && dataset) dataset = { ...dataset, status: "partial", stop_reason: "collection_error", warnings: [...new Set([...(dataset.warnings || []), error])] };
-      await writeJob({ ...job, state: final ? "finished" : job.state, dataset, progress: message.progress || job.progress, error });
+      const interrupted = final && dataset?.stop_reason === "source_tab_reloaded";
+      if (interrupted) {
+        // pagehide can finish saving before the new bootstrap arrives. Both
+        // event orders must expose the same interrupted state to the panel.
+        error = interruptionNotes.source_tab_reloaded;
+        dataset = { ...dataset, status: dataset.threads.length ? "partial" : "error", warnings: [...new Set([...(dataset.warnings || []), error])] };
+      }
+      await writeJob({ ...job, state: final ? interrupted ? "interrupted" : "finished" : job.state, dataset, progress: message.progress || job.progress, error });
       return { ok: true };
     }
     if (message.type === "SE_STOP") {
@@ -180,62 +224,70 @@ async function handleJobMessage(message, sender) {
       await badge(null);
       return { ok: true };
     }
-    if (message.type === "SE_FOCUS_SOURCE") {
-      const job = await requireCurrent(message, sender);
-      try {
-        const tab = await browser.tabs.get(job.tabId);
-        const context = String(tab.url || "").match(slackChannelURL);
-        if (!context || context[1] !== job.source.workspace_id || context[2] !== job.source.channel_id) throw new Error(t("background_tab_changed", "The original tab no longer shows this Slack channel."));
-        await browser.tabs.update(tab.id, { active: true });
-        await browser.windows.update(tab.windowId, { focused: true });
-      } catch (_) {
-        if (!slackChannelURL.test(job.source.url)) throw new Error(t("background_open_manually", "Open Slack manually to start another collection."));
-        await browser.tabs.create({ url: job.source.url, active: true });
-      }
-      return { ok: true };
-    }
     throw new Error(t("background_unknown_action", "Unknown exporter action."));
   });
 }
 
 browser.action.onClicked.addListener(async (tab) => {
-  if (tab.id == null) return;
+  if (tab.id == null || tab.incognito) return;
   try {
-    const job = await serialized(async () => reconcile(await readJob()));
-    if (isActive(job) || (!slackChannelURL.test(tab.url || "") && job)) {
-      await openMonitor();
-      return;
+    let target = slackChannelURL.test(tab.url || "") ? tab : null;
+    if (!target) {
+      const job = await serialized(readJob);
+      const candidates = (await browser.tabs.query({})).filter(item => !item.incognito && slackChannelURL.test(item.url || ""));
+      target = candidates.find(item => item.id === job?.tabId) || candidates.find(item => item.active) || candidates[0];
     }
-    if (!slackChannelURL.test(tab.url || "")) {
+    if (!target) {
       await browser.action.setBadgeText({ tabId: tab.id, text: "!" });
       await browser.action.setTitle({ tabId: tab.id, title: t("background_open_channel", "Open a Slack channel at app.slack.com, then click again.") });
       return;
     }
+    await serialized(() => browser.storage.local.set({ [enabledKey]: true }));
+    if (target.id !== tab.id) {
+      await browser.tabs.update(target.id, { active: true });
+      if (target.windowId != null) await browser.windows.update(target.windowId, { focused: true });
+    }
     await browser.action.setBadgeText({ tabId: tab.id, text: "" });
     await browser.action.setTitle({ tabId: tab.id, title: t("background_action_title", "Export Slack threads") });
-    try {
-      const answer = await browser.tabs.sendMessage(tab.id, { type: "SE_SHOW" });
-      if (answer?.ok) return;
-    } catch (_) { /* This tab has not had the extension injected yet. */ }
-    const results = await browser.scripting.executeScript({ target: { tabId: tab.id }, files: ["i18n.js", "dom.js", "export.js", "collector.js", "checkpoints.js", "panel.js"] });
-    if (results.some((entry) => entry.error)) throw new Error(t("background_inject_failed", "Could not inject the exporter."));
+    await ensurePanel(target.id, { focus: true });
   } catch (_) {
     await browser.action.setBadgeText({ tabId: tab.id, text: "!" });
     await browser.action.setTitle({ tabId: tab.id, title: t("background_open_failed", "Could not open exporter. Reload Slack and click the extension again.") });
   }
 });
 
-function lifecycle(task) { serialized(task).catch(() => { /* Keep the last successfully saved snapshot on a storage error. */ }); }
-browser.tabs.onRemoved.addListener((tabId) => lifecycle(async () => {
-  const job = await readJob();
-  if (job?.tabId === tabId) await interrupt(job, "source_tab_closed");
-}));
-browser.tabs.onUpdated.addListener((tabId, change) => {
-  if (change.status !== "loading" && !change.discarded) return;
-  lifecycle(async () => {
+function lifecycle(task) { return serialized(task).catch(() => { /* Keep the last successfully saved snapshot on a storage error. */ }); }
+browser.tabs.onRemoved.addListener((tabId) => {
+  panelInjections.delete(tabId);
+  return lifecycle(async () => {
     const job = await readJob();
-    if (job?.tabId === tabId) await interrupt(job, "source_tab_reloaded");
+    if (job?.tabId === tabId) await interrupt(job, "source_tab_closed");
   });
+});
+browser.tabs.onUpdated.addListener(async (tabId, change) => {
+  // Slack may report loading during a same-document route change. The new
+  // bootstrap token (or a missing listener after load) proves a real reload.
+  if (change.discarded) {
+    panelInjections.delete(tabId);
+    await lifecycle(async () => {
+      const job = await readJob();
+      if (job?.tabId === tabId) await interrupt(job, "source_tab_reloaded");
+    });
+    return;
+  }
+  if (!change.url && change.status !== "complete") return;
+  await lifecycle(async () => {
+    const job = await readJob();
+    if (isActive(job) && job.tabId === tabId && change.status === "complete") {
+      let current = null;
+      try { current = await browser.tabs.sendMessage(tabId, { type: "SE_PAGE_ID" }); } catch (_) { /* The new document may not be Slack. */ }
+      if (job.pageId && current?.pageId && job.pageId !== current.pageId) await interrupt(job, "source_tab_reloaded");
+      else await reconcile(job, { force: !current?.pageId, missingReason: "source_tab_reloaded" });
+    }
+  });
+  try {
+    if ((await browser.storage.local.get(enabledKey))[enabledKey] === true) await ensurePanel(tabId, { context: true });
+  } catch (_) { /* A new document's bootstrap, or the toolbar, can retry. */ }
 });
 browser.runtime.onStartup.addListener(() => lifecycle(async () => interrupt(await readJob(), "browser_restarted")));
 browser.runtime.onInstalled.addListener(() => lifecycle(async () => interrupt(await readJob(), "extension_restarted")));
@@ -252,8 +304,8 @@ browser.downloads.onChanged.addListener((delta) => {
 async function download(message, sender) {
   requireTrusted(sender);
   if (typeof message.text !== "string" || message.text.length > 150000000) throw new Error(t("background_download_too_large", "The export is too large. Collect fewer threads per file."));
-  const mime = { "application/json": "application/json;charset=utf-8" }[String(message.mime || "").split(";")[0]];
-  if (!mime) throw new Error(t("background_unsupported_format", "Unsupported export format."));
+  if (String(message.mime || "").split(";")[0] !== "application/json") throw new Error(t("background_unsupported_format", "Unsupported export format."));
+  const mime = "application/json;charset=utf-8";
   const filename = String(message.filename || "slack-export.json").replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^\.+/, "").slice(0, 180) || "slack-export.json";
   const url = URL.createObjectURL(new Blob([message.text], { type: mime }));
   try {
@@ -268,9 +320,9 @@ async function download(message, sender) {
   }
 }
 
-const jobMessages = new Set(["SE_RUN_BEGIN", "SE_RUN_CHECKPOINT", "SE_RUN_END", "SE_GET_JOB", "SE_OPEN_MONITOR", "SE_STOP", "SE_CLEAR_JOB", "SE_FOCUS_SOURCE"]);
+const jobMessages = new Set(["SE_RUN_BEGIN", "SE_RUN_CHECKPOINT", "SE_RUN_END", "SE_GET_JOB", "SE_STOP", "SE_CLEAR_JOB"]);
 browser.runtime.onMessage.addListener((message, sender) => {
-  const action = message?.type === "SE_DOWNLOAD" ? download : jobMessages.has(message?.type) ? handleJobMessage : null;
+  const action = message?.type === "SE_PAGE_READY" ? pageReady : message?.type === "SE_DOWNLOAD" ? download : jobMessages.has(message?.type) ? handleJobMessage : null;
   if (!action) return undefined;
   return action(message, sender).catch((error) => ({ ok: false, error: String(error.message || error) }));
 });

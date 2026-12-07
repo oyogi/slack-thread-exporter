@@ -1,4 +1,4 @@
-# Slack Thread Exporter — 1.4.0
+# Slack Thread Exporter — 1.5.0
 
 [Português](README.md)
 
@@ -19,20 +19,20 @@ This temporary installation ends when Firefox restarts. Permanent installation r
 
 - Choose **1–1,000 parent messages**; the default is **10**. Replies do not count toward that limit.
 - Choose **Latest messages** (default) or **Current position** to start at the visible part of the channel and collect older messages.
-- Start collection and follow the progress tab. Keep the original Slack tab on the same channel and Firefox open; you can work in other tabs.
-- Stop at any time and download the partial result. **Download export** opens **Save As** so you can choose the folder.
+- Follow everything inside the Slack panel, without opening another page. The default wait is **500 ms**, adjustable with a slider.
+- Download a partial result during collection or stop at any time. **Download export** opens **Save As** so you can choose the folder.
 
-The panel sits against the page's top and right edges. Configured channels automatically use question or review structure. Original message text is preserved without automatic translation.
+The panel follows channel changes and returns after reloading Slack. Open it once from the extension button; collection never starts automatically. Changing channels during a collection stops it and preserves the partial result. You can use other tabs while the original Slack tab remains open on the same channel.
 
 ## Data and limitations
 
 Collection and downloads remain on the device. Only the latest checkpoint is kept in extension-local storage; a new collection replaces it. You can recover it after closing or reloading the Slack tab, but do not rely on recovery after removing or reinstalling the add-on.
 
-The extension does not send exports to GitHub or an LLM and needs no Slack API tokens. It reads only what the interface can load, does not download attachments, and marks incomplete results. Slack changes or tab suspension can interrupt collection.
+Site access is limited to `app.slack.com`. The extension does not send exports to GitHub or an LLM and needs no Slack API tokens. It reads what the interface can load, does not download attachments, and identifies incomplete results. See the [privacy policy](PRIVACY.md).
 
 ## Development
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for architecture, JSON structure, and test commands; [VALIDATION.md](VALIDATION.md) records coverage and limitations. All [examples](examples/) use invented data.
+See [DEVELOPMENT.md](DEVELOPMENT.md), [test results](VALIDATION.md), and the [Mozilla publication guide](PUBLISHING.md). This version still needs submission and signing by Mozilla. All [examples](examples/) are invented.
 
 ## License
 

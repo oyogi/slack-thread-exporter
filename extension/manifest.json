@@ -1,29 +1,47 @@
 {
   "manifest_version": 3,
   "name": "__MSG_appName__",
-  "version": "1.4.0",
+  "version": "1.5.0",
+  "author": "Yogi (oyogi)",
+  "homepage_url": "https://github.com/oyogi/slack-thread-exporter",
   "description": "__MSG_manifestDescription__",
   "default_locale": "en",
-  "permissions": ["activeTab", "scripting", "downloads", "storage"],
+  "permissions": ["scripting", "downloads", "storage"],
+  "host_permissions": ["https://app.slack.com/*"],
+  "incognito": "not_allowed",
+  "content_scripts": [{
+    "matches": ["https://app.slack.com/client/*"],
+    "js": ["bootstrap.js"],
+    "run_at": "document_idle"
+  }],
   "background": {
     "scripts": ["i18n.js", "background.js"]
   },
   "action": {
     "default_title": "__MSG_actionTitle__",
-    "default_icon": "icons/export.svg"
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "64": "icons/icon-64.png",
+      "96": "icons/icon-96.png",
+      "128": "icons/icon-128.png"
+    }
   },
   "icons": {
-    "48": "icons/export.svg",
-    "96": "icons/export.svg"
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "64": "icons/icon-64.png",
+    "96": "icons/icon-96.png",
+    "128": "icons/icon-128.png"
   },
+  "web_accessible_resources": [{ "resources": ["icons/icon-32.png"], "matches": ["https://app.slack.com/*"] }],
   "browser_specific_settings": {
     "gecko": {
-      "id": "slack-thread-exporter@yogi.local",
+      "id": "slack-thread-exporter@oyogi",
       "strict_min_version": "140.0",
       "data_collection_permissions": { "required": ["none"] }
-    },
-    "gecko_android": {
-      "strict_min_version": "142.0"
     }
   },
   "content_security_policy": {

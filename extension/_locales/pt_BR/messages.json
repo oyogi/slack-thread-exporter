@@ -24,7 +24,7 @@
     "message": "Exportar threads do Slack"
   },
   "background_already_running": {
-    "message": "Outra exportação está em andamento. Abra o acompanhamento para pará-la ou aguarde o término."
+    "message": "Outra exportação está em andamento. Pare pelo painel ou aguarde o término."
   },
   "background_browser_restarted": {
     "message": "O Firefox foi reiniciado. O último progresso salvo foi recuperado; a coleta não reiniciou automaticamente."
@@ -33,7 +33,7 @@
     "message": "O canal mudou. Abra a extensão novamente no canal desejado."
   },
   "background_collecting_title": {
-    "message": "Coleta do Slack em andamento — abrir acompanhamento"
+    "message": "Coleta do Slack em andamento — abrir painel"
   },
   "background_collector_lost": {
     "message": "O coletor não está mais disponível. O último progresso salvo foi recuperado; a coleta foi interrompida."
@@ -78,7 +78,7 @@
     "message": "Esta exportação é grande demais para salvar. Pare a coleta e baixe pelo painel no Slack."
   },
   "background_stale_run": {
-    "message": "Esta coleta mudou. Reabra o acompanhamento para ver a exportação mais recente."
+    "message": "Esta coleta mudou. Reabra o painel para ver a exportação mais recente."
   },
   "background_start_failed": {
     "message": "Não foi possível iniciar a coleta."
@@ -212,6 +212,9 @@
   "collector_seeking_latest": {
     "message": "Buscando as mensagens mais recentes…"
   },
+  "collector_source_reloaded": {
+    "message": "A página do Slack foi recarregada ou fechada. A coleta foi interrompida; as mensagens coletadas foram preservadas."
+  },
   "collector_stopped": {
     "message": "Você parou a coleta; as mensagens coletadas foram preservadas."
   },
@@ -253,6 +256,9 @@
   },
   "currentThenOlder": {
     "message": "Posição atual, depois anteriores"
+  },
+  "delayValue": {
+    "message": "$1 ms"
   },
   "downloadCouldNotStart": {
     "message": "Não foi possível iniciar o download."
@@ -344,6 +350,9 @@
   "latestThenOlder": {
     "message": "Mais recentes, depois anteriores"
   },
+  "loadingDelay": {
+    "message": "Intervalo de leitura"
+  },
   "loadingOptions": {
     "message": "Opções de carregamento"
   },
@@ -432,19 +441,34 @@
     "message": "Abrindo aba do Slack…"
   },
   "otherRunActive": {
-    "message": "Há uma coleta em andamento em outra aba do Slack. Clique em Ver andamento para acompanhar."
+    "message": "Há uma coleta em outra aba do Slack. Você pode acompanhar ou parar por aqui."
   },
   "panelReady": {
     "message": "Pronto para baixar."
   },
   "panelRunHint": {
-    "message": "Mantenha o Slack aberto. O andamento abre em outra aba; a última exportação fica salva localmente."
+    "message": "Mantenha esta aba do Slack aberta. A última exportação fica salva só neste dispositivo."
   },
   "partialReady": {
     "message": "Exportação parcial pronta."
   },
   "partialTextWarning": {
     "message": "Parte do texto não pôde ser coletada. Os detalhes estarão na exportação."
+  },
+  "positionCurrent": {
+    "message": "Posição atual"
+  },
+  "positionLatest": {
+    "message": "Mais recentes"
+  },
+  "positionOlderHint": {
+    "message": "Continue em direção às mensagens antigas."
+  },
+  "preferencesLoadFailed": {
+    "message": "As opções salvas estão indisponíveis; você pode usar os valores padrão. $1"
+  },
+  "preferencesSaveFailed": {
+    "message": "Não foi possível salvar suas opções. Você ainda pode coletar mensagens. $1"
   },
   "preparingCollection": {
     "message": "Preparando a coleta…"
@@ -530,6 +554,15 @@
   "structureLabel": {
     "message": "Estrutura"
   },
+  "structureQuestions": {
+    "message": "Perguntas"
+  },
+  "structureReviews": {
+    "message": "Revisões"
+  },
+  "structureThreads": {
+    "message": "Conversas"
+  },
   "threadSummary": {
     "message": "$1 / $2 conversas · $3 respostas"
   },
@@ -547,8 +580,5 @@
   },
   "wrongRunTab": {
     "message": "Esta coleta não pertence a esta aba do Slack."
-  },
-  "collector_source_reloaded": {
-    "message": "A página do Slack foi recarregada ou fechada. A coleta foi interrompida; as mensagens coletadas foram preservadas."
   }
 }

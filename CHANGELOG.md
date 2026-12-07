@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0
+
+- Kept collection, live progress, partial downloads, stopping, recovery, and clearing saved results in one Slack panel; removed the separate progress page.
+- Replaced short selects with keyboard-accessible sliding radio groups and a loading-interval slider, defaulting to 500 ms. Remembered collection preferences locally.
+- Made the panel follow channel changes, reattach after Slack replaces its host, and return after reload without automatically starting collection or taking focus.
+- Restricted persistent site access to app.slack.com and disabled private browsing so local checkpoints cannot retain private-session messages.
+- Changed the add-on ID to slack-thread-exporter@oyogi and prepared desktop Firefox publication, bilingual listing text, privacy information, reviewer notes, and a new icon.
+- Added reproducible Firefox, source, and AMO submission packages with stable archive metadata and SHA-256 checksums.
+
 ## 1.4.0
 
 - Shortened the Portuguese and English READMEs and moved technical reference material into DEVELOPMENT.md.

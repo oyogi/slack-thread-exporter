@@ -1,11 +1,11 @@
 # Development
 
-The extension is plain JavaScript with no compilation step or runtime dependencies. Development tooling requires **Node.js 22+** and **Python 3**.
+The extension is plain JavaScript with no compilation step or runtime dependencies. Development tooling requires **Node.js 22+** and **Python 3.9+**.
 
 ## Setup and checks
 
 ```bash
-npm install
+npm ci
 npx playwright install firefox
 npm test
 npm run test:ui
@@ -15,7 +15,7 @@ npm run test:entry
 npm run build
 ```
 
-`npm test` covers formatting, the collector, checkpoint batching, background lifecycle, monitor behavior, and localization. Browser-dependent tests explicitly skip when a usable browser is missing; inspect the test summary. UI tests use Playwright Firefox and invented Slack fixtures.
+`npm test` covers formatting, the collector, checkpoint batching, background lifecycle, the saved-job watcher, and localization. Browser-dependent tests explicitly skip when a usable browser is missing; inspect the test summary. UI tests use Playwright Firefox and invented Slack fixtures.
 
 ### Actual Firefox entry point
 
@@ -35,16 +35,17 @@ Playwright's patched Firefox changes background-tab visibility, so the entry tes
 | Path | Responsibility |
 | --- | --- |
 | `extension/background.js` | Firefox action, checkpoint ownership, progress coordination, downloads. |
+| `extension/bootstrap.js` | Restore an activated panel on Slack client pages without starting collection. |
 | `extension/dom.js` | Slack selectors and rich-text extraction. |
 | `extension/collector.js` | Parent selection, thread identity, scrolling, cancellation. |
 | `extension/checkpoints.js` | Lazy snapshot batching, serialized saves, and final flush. |
 | `extension/export.js` | JSON grouping and serialization. |
-| `extension/panel.js` | Controls injected into the Slack page. |
-| `extension/monitor.*` | Progress tab, recovery, stopping, clearing saved results. |
+| `extension/panel.js` | One in-page panel for settings, progress, stopping, downloads, and recovery. |
+| `extension/jobs.js` | Observe saved jobs, coalesce refreshes, and reject stale responses. |
 | `extension/i18n.js`, `extension/_locales/` | Native Firefox localization with English and Brazilian Portuguese catalogs. |
 | `tests/`, `scripts/` | Invented fixtures, regression checks, examples, packaging. |
 
-The manifest requests `activeTab`, `scripting`, `downloads`, and `storage`. Access to the Slack page starts with the user's extension action. Extension pages disable outgoing connections through their content security policy.
+The manifest requests `scripting`, `downloads`, `storage`, and site access only to `https://app.slack.com/*`. The first toolbar action enables panel restoration on Slack client pages. The persistent site permission lets the panel return after full document navigation, when Firefox revokes `activeTab`. Loading the panel never starts collection. Private browsing is disabled. Extension pages disable outgoing connections through their content security policy.
 
 ## JSON contract
 
@@ -65,11 +66,15 @@ Keep timestamps as exact strings, preserve original message text, and retain com
 
 Only the latest export is stored in Firefox `storage.local`, not sync storage. A new collection replaces it; clearing it does not delete downloaded files. Checkpoints are ordered by run identity so stale updates cannot overwrite a newer result.
 
-Progress updates are combined before copying the dataset, with at most one save in flight. Finishing flushes the latest snapshot before the final result. The monitor derives lightweight counts only when data changes and polls only while visible and active or recovering from a transient error; storage events and returning to the tab wake it.
+Progress updates are combined before copying the dataset, with at most one save in flight. Finishing flushes the latest snapshot before the final result. The panel can observe a run in another Slack tab and exposes partial download, Stop, and recovery in the same interface. The job watcher coalesces refreshes and guards against stale replies.
 
-Closing, reloading, or discarding Slack interrupts collection. The progress page can recover the last saved checkpoint, labeled interrupted/partial; collection does not restart automatically. A storage failure must remain visible. Do not promise recovery across temporary add-on removal, reinstallation, or browser restart; downloaded files are the copy to keep.
+Changing the source channel, closing, reloading, or discarding Slack interrupts collection. The panel can recover the last saved checkpoint, labeled interrupted/partial; collection does not restart automatically. A detached panel host is reattached without stealing focus or undoing minimization. A storage failure must remain visible. Do not promise recovery across temporary add-on removal, reinstallation, or browser restart; downloaded files are the copy to keep.
 
 Downloads request `saveAs: true`. Firefox chooses the initial location using its settings and previous choices, and the user selects the final path. The extension never uploads these files to GitHub or another service.
+
+## Release
+
+See [PUBLISHING.md](PUBLISHING.md) for AMO submission, the permanent add-on ID, release packages, and the migration from the old temporary ID. Packaging uses a reviewed Git file list, a source allowlist, stable archive metadata, and SHA-256 output. Run it after staging reviewed new files. The install ZIP contains runtime files and LICENSE only; the submission kit contains listing materials and sources.
 
 ## Contributing
 

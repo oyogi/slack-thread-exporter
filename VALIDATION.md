@@ -1,55 +1,66 @@
-# Validation — 1.4.0
+# Validation — 1.5.0
 
-All fixtures, message text, exports, and screenshots used for these checks are invented. No authenticated Slack workspace, private HTML, credentials, or real exports were used or packaged.
+Validated on 2026-12-07. All fixtures, message text, exports, and screenshots are invented. No authenticated Slack workspace, private HTML, credentials, or real exports were used or packaged.
 
 ## Results
 
 | Check | Result |
 | --- | --- |
 | JSON formatting and original-data preservation | 8 passed |
-| Collector and DOM regression tests in Firefox | 12 passed; 1 optional private-HTML test intentionally skipped |
-| Background ownership, persistence, and lifecycle | 11 passed |
-| Localization and message substitutions | 7 passed; 183 keys in each language |
-| Lazy checkpoint batching, failures, and final flush | 5 passed |
-| Monitor caching, polling, actions, and stale responses | 10 passed |
-| **Unit and regression total** | **53 passed, 0 failed, 1 intentionally skipped** |
-| Firefox component UI scenarios | **16 passed: 8 in English, 8 in Portuguese** |
-| Standard Firefox toolbar entry | **Passed in native en-US and pt-BR Firefox 153.0** |
-| Actual local JSON downloads | **6 valid files: complete, stopped, and interrupted in each language** |
-| Mozilla web-ext 10.9.0 lint | **0 errors, 0 warnings, 0 notices** |
-| JavaScript syntax, whitespace, and README links | Passed |
-| Release ZIP integrity and reviewed file contents | Checked during packaging |
+| Collector and DOM regression tests | 13 passed; 1 optional private-HTML test skipped because no private fixture was supplied |
+| Background lifecycle, authorization, navigation, and download tests | 19 passed |
+| Localization and placeholder tests | 7 passed |
+| Checkpoint ordering and batching | 5 passed |
+| Saved-job watcher and snapshot tests | 8 passed |
+| Full `npm test` run after the reload fix | **60 passed, 0 failed, 1 skipped** |
+| Bilingual Firefox UI scenarios | **14 passed**: 7 English, 7 Portuguese; the 4 affected persistence/recovery scenarios passed again after the reload fix |
+| Native Firefox toolbar entry | **2 passed**, standard Firefox **153.0**, real `en-US` and `pt-BR` builds |
+| Native JSON downloads | **8 files**: complete, live partial, stopped partial, and interrupted recovery in each language |
+| Extra tabs created by the extension | **0** in both native runs |
+| `web-ext` 10.9.0 lint | **0 errors, 0 notices, 1 Android compatibility warning**, explained below |
 
-## Responsiveness and data safety
+## One-panel interface
 
-The checkpoint tests verify that 100 synchronous progress notifications create one snapshot containing the newest data. Slow writes remain serialized; pending updates do not copy large exports until their save starts. Normal saves are spaced at least one second apart, and finishing bypasses that delay to flush the latest queued snapshot before the final result. Capture/storage failures are reported, and closed queues ignore late progress.
+The real toolbar action opens only the in-page Slack panel. It sits at top 0/right 0, is 336 CSS pixels wide, and fits smaller viewports. Collection settings, progress, partial/final JSON download, Stop, recovery, and Clear are all available there. No monitor page or `tabs.create` path remains.
 
-Monitor rendering uses lightweight counts without enriching or sorting message contents. Tests verify reuse on unchanged data and action renders, invalidation for same-millisecond storage writes, and wake-up when a new collection starts. Hidden tabs and finished/empty views stop periodic polling; returning to the tab, storage events, and explicit retryable failures trigger appropriate refreshes.
+The default quantity is 10, the starting point is latest messages, and the default loading interval is 500 ms. Position and fallback structure use native radio groups with sliding selection indicators and arrow-key navigation. The interval uses a native range input. Validated preferences are remembered locally.
 
-Delayed responses and errors cannot restore data after Clear or overwrite a newer update. Downloads use the snapshot selected at click time and preserve raw message text. Busy actions suppress duplicate requests and retain keyboard focus. Existing sender, tab, channel, run-identity, and MIME restrictions remain covered.
+Tests cover native keyboard activation, focus transfer, Escape, minimizing/reopening, action feedback, suppressed duplicate downloads, and clickable targets of at least 44 CSS pixels. Light/dark and reduced-motion modes were checked in component tests, including 320 × 400 and 320 × 640 viewports with reachable focused controls and no horizontal overflow. Screenshots were inspected visually.
 
-## Interface checks
+## Navigation and interruption
 
-The panel remains flush with the top and right page edges at 336 CSS pixels, constrained to the viewport. Its header stays visible while its content scrolls. Tests cover keyboard order, Escape, focus restoration, minimizing/reopening, known-channel detection, both starting points, Stop, storage failures, recovery, and checkpoint/END ordering.
+The panel updates its channel and automatic structure after Slack route changes without another toolbar click. Removing the host reconnects it. Minimization and the page's existing focus are preserved during automatic updates. A reload restores the activated panel without starting collection or taking focus; returning to a visible tab refreshes its saved export.
 
-Both themes were checked in 320 × 640 and 320 × 400 viewports: no horizontal overflow, focused controls reachable, and targets at least 44 CSS pixels. Normal text and hints meet a 4.5:1 contrast ratio in the measured panel colors. Reduced-motion preference removes control transitions. Monitor checks cover both languages and themes, useful phase details, busy feedback, and partial downloads. Screenshots were inspected visually.
+The native entry tests exposed a race between `pagehide` finishing the collector and the new document's bootstrap. The fix preserves typed interruption reasons and marks reload results interrupted in either ordering. Regression tests require `source_tab_reloaded`, retain captured replies, and reject a false user-stop warning in the panel, root JSON warnings, and thread warnings. Explicit Stop keeps its proper user-stop reason. Channel changes remain partial and retain their original source identity.
 
-## Real Firefox entry
+Late checkpoint/END messages cannot overwrite a newer or interrupted job. A failed save retains the local in-memory export. Explicit Clear can release an obsolete local copy after confirming a different job exists, without deleting the newer job. Private-session and untrusted senders are rejected.
 
-The native test installs the production add-on temporarily without disabling signature enforcement, clicks the real toolbar button, and exercises background injection and extension messaging. Each language run checks native `browser.i18n`, panel placement, collection of two parent threads and four replies while the Slack document reports `document.hidden === true`, and a complete JSON download.
+## Native Firefox entry
 
-It then reopens progress through the toolbar from `about:blank`, stops another collection and downloads its partial result, reloads the source tab after a checkpoint, and downloads the interrupted snapshot. Closing both tabs and reopening recovers the last result; clearing remains effective after reloading the monitor. Each download verifies the busy label and its restoration.
+`tests/entry-smoke.py` temporarily installs the production add-on and clicks its actual toolbar button. It verifies native localization, radios/range keyboard input, channel changes, detached-host restoration, and collection of 2 parent messages with 4 replies while the source document reports `document.hidden === true`.
 
-Standard Mozilla Firefox 153.0 downloads for both languages were checked against official SHA-512 checksums. Playwright Firefox is used for component/collector tests only: its automation changes tab visibility, so the native entry test rejects that build. The native test does not mock document visibility, the locale API, collection, storage, or downloads.
+Each locale also verifies completed-export recovery after reload, a partial download while collection continues, Stop, interrupted-checkpoint recovery, Clear persistence, and reopening the existing Slack panel from the toolbar on another tab. The installed manifest is checked for `scripting`, `downloads`, and `storage`, the single Slack host permission, and the absence of `activeTab`.
 
-## Limits
+An isolated local proxy supplies invented content and blocks external traffic. Firefox's message transport, extension storage, locale API, Blob downloads, document visibility, and disk writes remain real. The OS file chooser is replaced by a test picker. The native harness rejects Playwright's patched Firefox because that build alters background-tab visibility; Playwright Firefox is used only for component/collector tests.
 
-- The native OS Save As chooser is replaced by an isolated test picker. Firefox's download API, Blob URLs, and disk writes are real; the OS chooser itself was not verified.
-- The user's profile and authenticated Slack workspace were not accessed. Long real-world collections, tab suspension under memory pressure, Firefox Android, and a physical touchscreen were not verified.
-- Full browser-restart recovery is covered by lifecycle tests, not by a signed add-on surviving a real restart. Temporary installation ends on restart, and removal/reinstallation can erase stored results.
-- Slack rendering, loading, access, and history availability still determine what can be captured. Missing or unverified replies remain explicitly marked.
-- Snapshot-count and polling tests demonstrate reduced redundant work; they are not a measured speedup for live Slack collection. Collector waiting, thread-identity checks, and scrolling safeguards remain unchanged.
+## Lint and publication
+
+The sole lint warning is `KEY_FIREFOX_ANDROID_UNSUPPORTED_BY_MIN_VERSION`: desktop minimum 140 supports the data-consent declaration, while Android introduced it in 142. The validator considers hypothetical Android compatibility even without `gecko_android`, because Developer Hub can enable Android separately. [Mozilla maintainers explain this behavior](https://github.com/mozilla/web-ext/issues/3561).
+
+This release is prepared for **desktop Firefox only**. Select only desktop platforms in AMO. The warning is documented rather than hidden or addressed by declaring untested Android support. Local validation does not mean the extension has been submitted, signed, or approved by Mozilla.
+
+Packaging includes only allowlisted project files. Runtime and source ZIP entries are checked against the final Git tree, the manifest sits at the root of the runtime ZIP, and repeated builds produce matching SHA-256 values. Listing screenshots contain only the synthetic native-test conversation. See [PUBLISHING.md](PUBLISHING.md) for the submission kit and owner steps.
+
+## What was not verified
+
+- The user's authenticated Slack workspace and the current real Slack DOM. Long real-world runs, loading limits, and tab suspension under memory pressure still need a live workspace check.
+- The operating system's actual Save As dialog. Firefox's download request and completed files were verified with the test picker.
+- Physical touch hardware, screen-reader output, Android, macOS, Windows, and every supported Firefox version. Native runs used Linux desktop Firefox 153.0.
+- Real back/forward-cache restoration: pagehide/pageshow cancellation is tested synthetically; the native fixture uses no-store and does not prove BFCache caching.
+- A signed add-on surviving a full browser restart, and AMO submission, review, or signing. Lifecycle tests cover interruption; temporary add-on installation ends at browser restart. Uninstalling/reinstalling can erase saved results.
+
+These checks are correctness and interaction tests, not a benchmark of live Slack throughput. The shorter default delay does not remove thread-identity, loading, or completeness checks.
 
 ## Reproduce
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for setup, test, lint, and packaging commands, including the two native locale runs. Inspect skipped-test counts: missing browser installations are reported as skips, not successful browser coverage.
+See [DEVELOPMENT.md](DEVELOPMENT.md) for installation, test, lint, and package commands, including separate native locale runs. Inspect skipped-test counts: missing browser executables are skips, not successful browser coverage.

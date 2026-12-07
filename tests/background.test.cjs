@@ -8,12 +8,13 @@ const crypto = require("node:crypto");
 const { test } = require("node:test");
 
 const script = fs.readFileSync(path.join(__dirname, "../extension/background.js"), "utf8");
-const addonId = "slack-thread-exporter@yogi.local";
-const monitorURL = "moz-extension://example-exporter/monitor.html";
+const bootstrapScript = fs.readFileSync(path.join(__dirname, "../extension/bootstrap.js"), "utf8");
+const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "../extension/manifest.json"), "utf8"));
+const addonId = "slack-thread-exporter@oyogi";
 const source = { workspace_id: "TEXAMPLE", channel_id: "CEXAMPLE", channel_name: "Invented channel", url: "https://app.slack.com/client/TEXAMPLE/CEXAMPLE" };
 const slackSender = { id: addonId, frameId: 0, url: source.url, tab: { id: 7, windowId: 1, url: source.url } };
-const monitorSender = { id: addonId, frameId: 0, url: monitorURL, tab: { id: 8, windowId: 1, url: monitorURL } };
-const options = { count: 3, position: "latest", mode: "threads", delayMs: 900 };
+const extensionSender = { id: addonId, frameId: 0, url: "moz-extension://example-exporter/monitor.html", tab: { id: 8, windowId: 1 } };
+const options = { count: 3, position: "latest", mode: "threads", delayMs: 500 };
 
 function dataset(status = "partial") {
   return {
@@ -31,7 +32,9 @@ function event() {
 
 function harness(saved = {}) {
   const tabs = new Map([[7, { ...slackSender.tab }]]);
-  const state = { saved, failSave: false, running: true, tabMessages: [], downloads: [], badges: [], injection: [] };
+  const panels = new Set([7]);
+  const pageIds = new Map([[7, "invented-page-first"]]);
+  const state = { saved, failSave: false, running: true, tabMessages: [], downloads: [], badges: [], titles: [], injection: [], created: [], focusedWindows: [] };
   const browser = {
     runtime: { id: addonId, getURL: name => "moz-extension://example-exporter/" + name, onMessage: event(), onStartup: event(), onInstalled: event() },
     storage: { local: {
@@ -39,23 +42,35 @@ function harness(saved = {}) {
       async set(value) { if (state.failSave) throw new Error("Quota"); Object.assign(state.saved, structuredClone(value)); },
       async remove(key) { delete state.saved[key]; }
     } },
-    action: { onClicked: event(), async setBadgeText(value) { state.badges.push(value); }, async setTitle() {} },
+    action: { onClicked: event(), async setBadgeText(value) { state.badges.push(value); }, async setTitle(value) { state.titles.push(value); } },
     tabs: {
       onRemoved: event(), onUpdated: event(),
       async get(id) { if (!tabs.has(id)) throw new Error("No tab"); return structuredClone(tabs.get(id)); },
       async query() { return structuredClone([...tabs.values()]); },
       async update(id, value) { if (!tabs.has(id)) throw new Error("No tab"); Object.assign(tabs.get(id), value); return tabs.get(id); },
-      async create(value) { const tab = { ...value, id: Math.max(7, ...tabs.keys()) + 1, windowId: 1 }; tabs.set(tab.id, tab); return tab; },
+      async create(value) { state.created.push(value); throw new Error("The exporter must never create tabs."); },
       async sendMessage(id, message) {
-        state.tabMessages.push({ id, message });
+        state.tabMessages.push({ id, message: structuredClone(message) });
         if (!tabs.has(id)) throw new Error("No tab");
+        if (message.type === "SE_PAGE_ID" && pageIds.has(id)) return { ok: true, pageId: pageIds.get(id) };
+        if (!panels.has(id)) throw new Error("Not injected");
         if (message.type === "SE_RUN_STATUS") return { ok: true, runId: message.runId, running: state.running };
         if (message.type === "SE_STOP_RUN") { state.running = false; return { ok: true }; }
-        if (message.type === "SE_SHOW") throw new Error("Not injected");
+        if (["SE_SHOW", "SE_CONTEXT_CHANGED"].includes(message.type)) return { ok: true };
+        throw new Error("Unknown content message");
       }
     },
-    windows: { async update() {} },
-    scripting: { async executeScript(input) { state.injection.push(input); return [{}]; } },
+    windows: { async update(id, options) { state.focusedWindows.push({ id, options }); } },
+    scripting: { async executeScript(input) {
+      state.injection.push(input);
+      if (input.files) {
+        if (state.injectionBarrier) await state.injectionBarrier;
+        if (state.failInjectionOnce) { state.failInjectionOnce = false; throw new Error("Previous document unloaded"); }
+        panels.add(input.target.tabId);
+        if (!pageIds.has(input.target.tabId)) pageIds.set(input.target.tabId, "invented-injected-page");
+      }
+      return [{}];
+    } },
     downloads: {
       onChanged: event(),
       async download(value) { state.downloads.push(value); return state.downloads.length; },
@@ -63,12 +78,12 @@ function harness(saved = {}) {
     }
   };
   vm.runInNewContext(script, { browser, crypto, URL, Blob, console, Date, Map, Set }, { filename: "background.js" });
-  const send = (message, sender = monitorSender) => browser.runtime.onMessage.listeners[0](structuredClone(message), structuredClone(sender));
-  return { state, browser, tabs, send, job: () => structuredClone(state.saved.slackExportJob) };
+  const send = (message, sender = slackSender) => browser.runtime.onMessage.listeners[0](structuredClone(message), structuredClone(sender));
+  return { state, browser, tabs, panels, pageIds, send, job: () => structuredClone(state.saved.slackExportJob) };
 }
 
 async function begin(h) {
-  const result = await h.send({ type: "SE_RUN_BEGIN", source, options }, slackSender);
+  const result = await h.send({ type: "SE_RUN_BEGIN", source, options, pageId: h.pageIds.get(7) }, slackSender);
   assert.equal(result.ok, true, result.error);
   return result.runId;
 }
@@ -79,10 +94,13 @@ test("rejects untrusted pages, wrong frames and source-channel mismatches before
     { ...slackSender, id: "another-extension" },
     { ...slackSender, frameId: 3 },
     { ...slackSender, url: "https://example.com/" },
-    { ...monitorSender, url: "moz-extension://other/monitor.html" }
+    extensionSender,
+    { ...slackSender, tab: { ...slackSender.tab, incognito: true } },
+    { ...slackSender, url: "https://app.slack.com.evil.example/client/TEXAMPLE/CEXAMPLE" },
   ]) {
     assert.equal((await h.send({ type: "SE_RUN_BEGIN", source, options }, sender)).ok, false);
     assert.equal((await h.send({ type: "SE_GET_JOB" }, sender)).ok, false);
+    assert.equal((await h.send({ type: "SE_PAGE_READY", pageId: "invented-page-first" }, sender)).ok, false);
   }
   assert.equal((await h.send({ type: "SE_RUN_BEGIN", source: { ...source, channel_id: "COTHER" }, options }, slackSender)).ok, false);
   assert.equal(h.job(), undefined);
@@ -112,7 +130,7 @@ test("a different tab or stale run cannot replace, stop, or erase the current ex
   await h.send({ type: "SE_RUN_END", runId: first, dataset: dataset("complete") }, slackSender);
   const second = await begin(h);
   assert.notEqual(first, second);
-  for (const type of ["SE_STOP", "SE_CLEAR_JOB", "SE_FOCUS_SOURCE"]) {
+  for (const type of ["SE_STOP", "SE_CLEAR_JOB"]) {
     assert.equal((await h.send({ type, runId: first })).ok, false);
   }
   assert.equal((await h.send({ type: "SE_RUN_CHECKPOINT", runId: first, dataset: dataset() }, slackSender)).ok, false);
@@ -136,7 +154,11 @@ test("reload, close and browser restart preserve a clearly interrupted snapshot 
     const h = harness();
     const runId = await begin(h);
     await h.send({ type: "SE_RUN_CHECKPOINT", runId, dataset: dataset() }, slackSender);
-    if (reason === "source_tab_reloaded") await h.browser.tabs.onUpdated.emit(7, { status: "loading" });
+    if (reason === "source_tab_reloaded") {
+      h.panels.delete(7);
+      h.pageIds.set(7, "invented-page-reloaded");
+      await h.send({ type: "SE_PAGE_READY", pageId: "invented-page-reloaded" });
+    }
     if (reason === "source_tab_closed") { h.tabs.delete(7); await h.browser.tabs.onRemoved.emit(7, {}); }
     if (reason === "browser_restarted") await h.browser.runtime.onStartup.emit();
     const job = (await h.send({ type: "SE_GET_JOB" })).job;
@@ -149,7 +171,7 @@ test("reload, close and browser restart preserve a clearly interrupted snapshot 
   }
 });
 
-test("lost content listener is detected when reopening progress", async () => {
+test("lost content listener is detected when the panel reads saved progress", async () => {
   const h = harness();
   const runId = await begin(h);
   await h.send({ type: "SE_RUN_CHECKPOINT", runId, dataset: dataset() }, slackSender);
@@ -185,17 +207,26 @@ test("storage failure reports a useful error and does not overwrite the last dur
   assert.equal((await h.send({ type: "SE_GET_JOB" })).retryable, false);
 });
 
-test("toolbar opens one monitor outside Slack, and clear removes the persisted export", async () => {
+test("toolbar stays in the current Slack tab even during a run and reuses an existing Slack tab elsewhere", async () => {
   const h = harness();
   const runId = await begin(h);
-  await h.send({ type: "SE_RUN_END", runId, dataset: dataset("complete") }, slackSender);
-  await Promise.all([h.send({ type: "SE_OPEN_MONITOR" }), h.send({ type: "SE_OPEN_MONITOR" })]);
+  h.tabs.set(9, { id: 9, windowId: 1, url: "https://app.slack.com/client/TEXAMPLE/COTHER" });
+  h.panels.add(9);
+  await h.browser.action.onClicked.emit(h.tabs.get(9));
+  assert.equal(h.state.tabMessages.at(-1).id, 9);
+  assert.deepEqual(h.state.tabMessages.at(-1).message, { type: "SE_SHOW", focus: true });
+  assert.equal(h.job().id, runId);
+  assert.equal(h.state.saved.slackExportPanelEnabled, true);
   await h.browser.action.onClicked.emit({ id: 99, url: "about:blank" });
-  await h.browser.action.onClicked.emit({ id: 99, url: "about:blank" });
-  assert.equal([...h.tabs.values()].filter(tab => tab.url === monitorURL).length, 1);
+  assert.equal(h.tabs.get(7).active, true);
+  assert.equal(h.state.tabMessages.at(-1).id, 7);
+  assert.equal(h.state.created.length, 0);
   assert.equal(h.state.injection.length, 0);
+  await h.send({ type: "SE_RUN_END", runId, dataset: dataset("complete") }, slackSender);
   assert.equal((await h.send({ type: "SE_CLEAR_JOB", runId })).ok, true);
   assert.equal((await h.send({ type: "SE_GET_JOB" })).job, null);
+  assert.equal(await h.send({ type: "SE_OPEN_MONITOR" }), undefined);
+  assert.equal(await h.send({ type: "SE_FOCUS_SOURCE", runId }), undefined);
 });
 
 test("a recovered interrupted job can be cleared even when storage writes fail", async () => {
@@ -210,17 +241,20 @@ test("a recovered interrupted job can be cleared even when storage writes fail",
   assert.equal((await h.send({ type: "SE_GET_JOB" })).job, null);
 });
 
-test("Open Slack opens the original channel when the old tab navigated elsewhere", async () => {
+test("toolbar with no eligible Slack tab only explains where to open the panel", async () => {
   const h = harness();
-  const runId = await begin(h);
-  await h.send({ type: "SE_RUN_END", runId, dataset: dataset("complete") }, slackSender);
   h.tabs.get(7).url = "https://example.com/";
-  assert.equal((await h.send({ type: "SE_FOCUS_SOURCE", runId })).ok, true);
+  h.tabs.set(10, { id: 10, url: source.url, incognito: true });
+  await h.browser.action.onClicked.emit({ id: 99, url: "about:blank" });
   assert.equal(h.tabs.get(7).url, "https://example.com/");
-  assert.equal([...h.tabs.values()].filter(tab => tab.url === source.url && tab.active).length, 1);
+  assert.equal(h.state.created.length, 0);
+  assert.equal(h.state.injection.length, 0);
+  assert.equal(h.state.saved.slackExportPanelEnabled, undefined);
+  assert.equal(h.state.badges.at(-1).text, "!");
+  assert.match(h.state.titles.at(-1).title, /Open a Slack channel/);
 });
 
-test("monitor downloads use the same local Blob flow; untrusted senders and MIME types are refused", async () => {
+test("panel downloads use local Blobs; extension pages, private tabs and non-JSON MIME types are refused", async () => {
   const h = harness();
   const msg = { type: "SE_DOWNLOAD", text: '{"invented":true}', filename: "../invented.json", mime: "application/json" };
   assert.equal((await h.send(msg)).ok, true);
@@ -230,6 +264,162 @@ test("monitor downloads use the same local Blob flow; untrusted senders and MIME
   assert.doesNotMatch(h.state.downloads[0].filename, /\//);
   assert.equal((await h.send({ ...msg, mime: "text/html" })).ok, false);
   assert.equal((await h.send({ ...msg, mime: "text/markdown" })).ok, false);
+  assert.equal((await h.send({ ...msg, mime: "constructor" })).ok, false);
   assert.equal((await h.send(msg, { ...slackSender, url: "https://example.com/" })).ok, false);
+  assert.equal((await h.send(msg, extensionSender)).ok, false);
+  assert.equal((await h.send(msg, { ...slackSender, tab: { ...slackSender.tab, incognito: true } })).ok, false);
   assert.equal(h.state.downloads.length, 1);
+});
+
+test("autoload requires explicit activation and reloads quietly without starting another collection", async () => {
+  const h = harness();
+  h.panels.delete(7);
+  const ready = { type: "SE_PAGE_READY", pageId: h.pageIds.get(7) };
+  assert.equal((await h.send(ready)).enabled, false);
+  assert.equal(h.state.injection.length, 0);
+  await h.browser.action.onClicked.emit(h.tabs.get(7));
+  assert.equal(h.state.saved.slackExportPanelEnabled, true);
+  assert.equal(h.state.injection.filter(call => call.files).length, 1);
+  assert.deepEqual(h.state.tabMessages.at(-1).message, { type: "SE_SHOW", focus: true });
+  h.panels.delete(7);
+  h.pageIds.set(7, "invented-next-document");
+  assert.equal((await h.send({ type: "SE_PAGE_READY", pageId: h.pageIds.get(7) })).enabled, true);
+  assert.equal(h.state.injection.filter(call => call.files).length, 2);
+  assert.deepEqual(h.state.tabMessages.at(-1).message, { type: "SE_SHOW", focus: false });
+  assert.equal(h.job(), undefined);
+  assert.equal(h.state.created.length, 0);
+  assert.ok(h.state.injection.find(call => call.files)?.files.includes("jobs.js"));
+});
+
+test("simultaneous autoload and toolbar calls share one injection and preserve explicit focus", async () => {
+  const h = harness({ slackExportPanelEnabled: true });
+  h.panels.delete(7);
+  let release;
+  h.state.injectionBarrier = new Promise(resolve => { release = resolve; });
+  const auto = h.send({ type: "SE_PAGE_READY", pageId: h.pageIds.get(7) });
+  const explicit = h.browser.action.onClicked.emit(h.tabs.get(7));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.state.injection.filter(call => call.files).length, 1);
+  release();
+  await Promise.all([auto, explicit]);
+  assert.ok(h.state.tabMessages.some(({ message }) => message.type === "SE_SHOW" && message.focus === true));
+  assert.equal(h.state.injection.filter(call => call.files).length, 1);
+  assert.equal(h.state.created.length, 0);
+});
+
+test("same-document loading preserves the live run and permits its old-source tail after a channel change", async () => {
+  const h = harness({ slackExportPanelEnabled: true });
+  const runId = await begin(h);
+  await h.send({ type: "SE_RUN_CHECKPOINT", runId, dataset: dataset() });
+  // The listener may not yet have assigned BEGIN's returned ID during this
+  // same-document loading event; the initial grace must still apply.
+  h.state.running = false;
+  await h.browser.tabs.onUpdated.emit(7, { status: "loading" });
+  await h.browser.tabs.onUpdated.emit(7, { status: "complete" });
+  assert.equal(h.job().state, "running");
+  h.state.running = true;
+  const moved = { ...slackSender, url: "https://app.slack.com/client/TEXAMPLE/COTHER" };
+  h.tabs.get(7).url = moved.url;
+  await h.browser.tabs.onUpdated.emit(7, { url: moved.url, status: "loading" });
+  assert.equal(h.job().state, "running");
+  assert.ok(h.state.tabMessages.some(({ message }) => message.type === "SE_CONTEXT_CHANGED"));
+  const final = { ...dataset(), status: "partial", stop_reason: "channel_changed" };
+  assert.equal((await h.send({ type: "SE_RUN_CHECKPOINT", runId, dataset: final }, moved)).ok, true);
+  const workspaceHome = { ...moved, url: "https://app.slack.com/client/TEXAMPLE" };
+  assert.equal((await h.send({ type: "SE_RUN_END", runId, dataset: final }, workspaceHome)).ok, true);
+  assert.equal(h.job().state, "finished");
+  assert.equal(h.job().dataset.source.channel_id, source.channel_id);
+  assert.equal(h.job().dataset.stop_reason, "channel_changed");
+});
+
+test("a new document interrupts even a recent run; a delayed older READY cannot interrupt its replacement", async () => {
+  const h = harness({ slackExportPanelEnabled: true });
+  const runId = await begin(h);
+  await h.send({ type: "SE_RUN_CHECKPOINT", runId, dataset: dataset() });
+  h.panels.delete(7);
+  h.pageIds.set(7, "invented-reloaded-document");
+  await h.send({ type: "SE_PAGE_READY", pageId: h.pageIds.get(7) });
+  assert.equal(h.job().state, "interrupted");
+  assert.equal(h.job().dataset.stop_reason, "source_tab_reloaded");
+  assert.equal(h.job().dataset.threads.length, 1);
+  h.state.running = true;
+  const nextId = await begin(h);
+  await h.send({ type: "SE_PAGE_READY", pageId: "invented-page-first" });
+  assert.equal(h.job().id, nextId);
+  assert.equal(h.job().state, "running");
+  assert.equal((await h.send({ type: "SE_RUN_CHECKPOINT", runId, dataset: dataset() })).ok, false);
+});
+
+test("reload remains interrupted whether pagehide END or the new bootstrap arrives first", async () => {
+  for (const endFirst of [true, false]) {
+    const h = harness({ slackExportPanelEnabled: true });
+    const runId = await begin(h);
+    await h.send({ type: "SE_RUN_CHECKPOINT", runId, dataset: dataset() });
+    const final = { ...dataset(), status: "partial", stop_reason: "source_tab_reloaded", warnings: ["Invented earlier warning"] };
+    final.threads[0].replies.push({ ts: "1796000002.100000", text: "Last reply captured before reload" });
+    const unchanged = structuredClone(final);
+    if (endFirst) {
+      assert.equal((await h.send({ type: "SE_RUN_END", runId, dataset: final })).ok, true);
+      assert.equal(h.job().state, "interrupted");
+    }
+    h.panels.delete(7);
+    h.pageIds.set(7, "invented-reload-order-document");
+    await h.send({ type: "SE_PAGE_READY", pageId: h.pageIds.get(7) });
+    if (!endFirst) assert.equal((await h.send({ type: "SE_RUN_END", runId, dataset: final })).ok, false);
+    const recovered = (await h.send({ type: "SE_GET_JOB" })).job;
+    assert.equal(recovered.state, "interrupted");
+    assert.equal(recovered.dataset.status, "partial");
+    assert.equal(recovered.dataset.stop_reason, "source_tab_reloaded");
+    assert.match(recovered.error, /reloaded/);
+    assert.equal(recovered.dataset.threads[0].replies.length, endFirst ? 2 : 1);
+    if (endFirst) assert.ok(recovered.dataset.warnings.includes("Invented earlier warning"));
+    assert.deepEqual(final, unchanged);
+  }
+});
+
+test("autoload retries a document-race injection failure without creating a tab", async () => {
+  const h = harness({ slackExportPanelEnabled: true });
+  h.panels.delete(7);
+  h.state.failInjectionOnce = true;
+  const result = await h.send({ type: "SE_PAGE_READY", pageId: h.pageIds.get(7) });
+  assert.equal(result.ok, true);
+  assert.equal(h.panels.has(7), true);
+  assert.equal(h.state.injection.filter(call => call.files).length, 2);
+  assert.equal(h.state.created.length, 0);
+});
+
+test("missing delay defaults to 500ms and the manifest limits persistent access to desktop Slack", async () => {
+  const h = harness();
+  const result = await h.send({ type: "SE_RUN_BEGIN", source, options: { count: 3, position: "latest" } });
+  assert.equal(result.ok, true);
+  assert.equal(h.job().options.delayMs, 500);
+  assert.equal(manifest.browser_specific_settings.gecko.id, addonId);
+  assert.equal(manifest.version, "1.5.0");
+  assert.equal(manifest.browser_specific_settings.gecko_android, undefined);
+  assert.equal(manifest.incognito, "not_allowed");
+  assert.deepEqual(manifest.host_permissions, ["https://app.slack.com/*"]);
+  assert.deepEqual(manifest.content_scripts, [{ matches: ["https://app.slack.com/client/*"], js: ["bootstrap.js"], run_at: "document_idle" }]);
+  assert.deepEqual(manifest.web_accessible_resources, [{ resources: ["icons/icon-32.png"], matches: ["https://app.slack.com/*"] }]);
+});
+
+test("bootstrap is idempotent, stays isolated, and never starts collection", async () => {
+  const calls = [], listeners = [], pageEvents = new Map();
+  const browser = { runtime: {
+    id: addonId,
+    onMessage: { addListener(listener) { listeners.push(listener); } },
+    async sendMessage(message) { calls.push(structuredClone(message)); return { ok: true, enabled: false }; },
+  } };
+  const context = vm.createContext({ browser, crypto, window: { addEventListener(name, callback) { pageEvents.set(name, callback); } } });
+  vm.runInContext(bootstrapScript, context);
+  vm.runInContext(bootstrapScript, context);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].type, "SE_PAGE_READY");
+  assert.equal(calls[0].pageId, context.__SlackExportPageId);
+  assert.equal(listeners.length, 1);
+  assert.equal((await listeners[0]({ type: "SE_PAGE_ID" }, { id: addonId })).pageId, context.__SlackExportPageId);
+  assert.equal(listeners[0]({ type: "SE_PAGE_ID" }, { id: "other-extension" }), undefined);
+  pageEvents.get("pageshow")({ persisted: true });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].pageId, calls[0].pageId);
+  assert.ok(calls.every(call => call.type === "SE_PAGE_READY"));
 });

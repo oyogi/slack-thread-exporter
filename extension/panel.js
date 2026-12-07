@@ -1,9 +1,11 @@
-/* Local, in-page controls. Minimizing never interrupts collection. */
+/* One local Slack panel for collecting, recovering, and downloading threads. */
 (() => {
   "use strict";
-  if (globalThis.SlackExportPanel) { globalThis.SlackExportPanel.show(); return; }
+  const autoload = globalThis.__SlackExportAutoload === true;
+  if (globalThis.SlackExportPanel) { globalThis.SlackExportPanel.show({ focus: !autoload }); return; }
   const api = globalThis.browser || globalThis.chrome;
   const format = globalThis.SlackExportFormat;
+  const jobs = globalThis.SlackExportJobs;
   const i18n = globalThis.SlackExportI18n;
   const t = i18n?.t || ((_key, fallback, values = []) => fallback.replace(/\$(\d+)/g, (match, index) => String(values[Number(index) - 1] ?? match)));
   const host = document.createElement("div");
@@ -12,492 +14,506 @@
   const shadow = host.attachShadow({ mode: "closed" });
   shadow.innerHTML = `
     <style>
-      :host { all: initial; position: fixed; top: 0; right: 0; z-index: 2147483646; color-scheme: light dark; --surface: #fff; --subtle: #f5f6f7; --text: #20252a; --muted: #626a73; --border: #d6dadd; --control-border: #868e96; --control: #fff; --hover: #eceff2; --primary: #2b3138; --primary-hover: #171c22; --primary-text: #fff; --focus: #386b9e; --track: #e4e8ec; }
+      :host { all: initial; position: fixed; top: 0; right: 0; z-index: 2147483646; color-scheme: light dark; --surface: #fff; --subtle: #f4f6f6; --text: #202b2b; --muted: #5e6b6b; --border: #d6dfdd; --control-border: #84938f; --hover: #eaf0ee; --accent: #0f766e; --accent-hover: #095f59; --accent-text: #fff; --selected: #e2f2ee; --selected-text: #075f57; --track: #e0e8e5; }
       *, *::before, *::after { box-sizing: border-box; }
       .panel, .reopen { font: 14px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--text); }
       .panel { display: flex; flex-direction: column; width: 336px; max-width: 100vw; max-height: 100vh; max-height: 100dvh; overflow: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: 0; }
-      header { flex: 0 0 auto; display: flex; align-items: flex-start; gap: 8px; padding: 10px 8px 10px 14px; background: var(--subtle); border-bottom: 1px solid var(--border); }
-      .heading { min-width: 0; flex: 1; padding-top: 2px; }
-      h1 { margin: 0; font-size: 16px; line-height: 1.4; font-weight: 700; }
+      header { flex: 0 0 auto; display: flex; align-items: flex-start; gap: 9px; padding: 12px 8px 11px 14px; border-bottom: 1px solid var(--border); }
+      .brand-icon { flex: 0 0 22px; width: 22px; height: 22px; margin-top: 2px; }
+      .heading { min-width: 0; flex: 1; }
+      h1 { margin: 0; font-size: 16px; line-height: 1.4; font-weight: 720; letter-spacing: -.2px; }
       .source, .hint { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-      .source { margin-top: 3px; font-weight: 500; }
+      .source { margin-top: 3px; font-weight: 550; }
       #mode-note { margin: 2px 0 0; }
-      main { flex: 1 1 auto; min-height: 0; padding: 12px 14px 14px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+      main { flex: 1 1 auto; min-height: 0; padding: 14px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
       fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-      label { display: block; margin: 12px 0 5px; font-size: 13px; font-weight: 650; }
-      #settings > label:first-child { margin-top: 0; }
-      input, select, button, summary { font: inherit; min-width: 44px; min-height: 44px; }
-      input, select { display: block; width: 100%; padding: 10px; border: 1px solid var(--control-border); border-radius: 5px; background: var(--control); color: var(--text); }
-      #count { min-height: 52px; font-size: 22px; font-variant-numeric: tabular-nums; }
-      .hint { margin: 5px 0 0; }
-      button { padding: 10px 12px; border: 1px solid var(--control-border); border-radius: 5px; background: var(--control); color: var(--text); font-weight: 650; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
+      .field-label, legend { display: block; margin: 0 0 6px; padding: 0; font-size: 12px; font-weight: 700; }
+      .setting { margin-top: 15px; }
+      input, button, summary { font: inherit; min-width: 44px; min-height: 44px; }
+      input[type="number"] { display: block; width: 100%; min-height: 52px; padding: 9px 12px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--surface); color: var(--text); font-size: 24px; font-weight: 550; font-variant-numeric: tabular-nums; }
+      .hint { margin: 5px 0 0; line-height: 1.5; }
+      button { padding: 10px 12px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--surface); color: var(--text); font-weight: 650; cursor: pointer; transition: background-color 130ms ease, border-color 130ms ease; }
       button:hover:enabled:not([aria-disabled="true"]), summary:hover { background: var(--hover); }
       button:disabled, button[aria-disabled="true"] { color: var(--muted); cursor: default; }
       button[aria-busy="true"] { cursor: progress; }
-      input:disabled, select:disabled { color: var(--muted); background: var(--subtle); }
-      button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-      #minimize { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); font-size: 24px; font-weight: 400; }
-      #minimize:hover { background: var(--hover); color: var(--text); }
-      .primary { width: 100%; border-color: var(--primary); background: var(--primary); color: var(--primary-text); }
-      .primary:hover:enabled:not([aria-disabled="true"]) { background: var(--primary-hover); border-color: var(--primary-hover); }
-      .primary:disabled { background: var(--subtle); border-color: var(--border); }
-      .primary[aria-disabled="true"] { color: var(--primary-text); opacity: .75; }
-      .actions { margin-top: 8px; }
-      #stop { width: 100%; }
-      details { margin-top: 6px; }
-      summary { padding: 12px 0 10px; border-radius: 4px; color: var(--muted); font-size: 12px; cursor: pointer; }
-      details label { margin-top: 2px; }
-      .statusbox { margin-bottom: 12px; }
-      .panel[data-state="idle"] .statusbox { margin-bottom: 0; }
-      .status { white-space: pre-line; overflow-wrap: anywhere; font-size: 14px; font-weight: 650; }
-      .summary { margin: 6px 0 0; color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
-      progress { display: block; width: 100%; height: 6px; margin-top: 10px; border: 0; border-radius: 3px; overflow: hidden; background: var(--track); accent-color: var(--focus); }
-      progress::-moz-progress-bar { background: var(--focus); }
+      button:focus-visible, input[type="number"]:focus-visible, input[type="range"]:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      #minimize { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; margin-top: -5px; border-color: transparent; color: var(--muted); font-size: 23px; font-weight: 400; }
+      .primary { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+      .primary:hover:enabled:not([aria-disabled="true"]) { background: var(--accent-hover); border-color: var(--accent-hover); }
+      .primary:disabled { color: var(--muted); background: var(--subtle); border-color: var(--border); }
+      .primary[aria-disabled="true"] { color: var(--accent-text); opacity: .8; }
+      .segments { --count: 2; --index: 0; position: relative; display: grid; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); padding: 3px; isolation: isolate; border: 1px solid var(--border); border-radius: 8px; background: var(--subtle); }
+      .segments::before { content: ""; position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--count)); border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent); border-radius: 5px; background: var(--selected); transform: translateX(calc(var(--index) * 100%)); transition: transform 180ms cubic-bezier(.2,.7,.2,1); }
+      .segment { position: relative; display: flex; align-items: center; justify-content: center; min-height: 44px; margin: 0; padding: 8px 4px; border-radius: 5px; color: var(--muted); font-size: 12px; font-weight: 650; cursor: pointer; text-align: center; }
+      .segment input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+      .segment:has(input:checked) { color: var(--selected-text); }
+      .segment:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .segment:has(input:disabled) { cursor: default; opacity: .65; }
+      details { margin-top: 9px; }
+      summary { display: flex; align-items: center; gap: 7px; padding: 10px 0; color: var(--muted); font-size: 12px; border-radius: 5px; cursor: pointer; list-style: none; }
+      summary::-webkit-details-marker { display: none; }
+      summary::before { content: "›"; flex: 0 0 10px; font-size: 18px; line-height: 1; transition: transform 150ms ease; }
+      details[open] summary::before { transform: rotate(90deg); }
+      #delay-value { margin-left: auto; color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
+      #delay { display: block; width: 100%; height: 44px; padding: 0; margin: 0; background: transparent; accent-color: var(--accent); cursor: pointer; }
+      #delay::-moz-range-track { height: 4px; background: var(--track); border-radius: 3px; }
+      #delay::-moz-range-progress { height: 4px; background: var(--accent); border-radius: 3px; }
+      #delay::-moz-range-thumb { width: 18px; height: 18px; border: 2px solid var(--surface); border-radius: 50%; background: var(--accent); }
+      .delay-caption { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+      .actions { display: grid; gap: 8px; margin-top: 12px; }
+      .actions button, #json { width: 100%; }
+      #statusbox { margin-bottom: 13px; }
+      .status { white-space: pre-line; overflow-wrap: anywhere; font-size: 13px; font-weight: 650; }
+      .summary { margin: 8px 0 0; color: var(--text); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+      progress { display: block; width: 100%; height: 6px; margin: 10px 0 0; border: 0; border-radius: 4px; overflow: hidden; background: var(--track); accent-color: var(--accent); }
+      progress::-moz-progress-bar { background: var(--accent); }
       .detail { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-      .warning { margin-top: 8px; padding-left: 8px; border-left: 2px solid var(--control-border); color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; font-size: 12px; }
-      .downloads { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-bottom: 12px; }
-      .downloads button { min-width: 0; }
+      .warning { margin-top: 9px; padding-left: 9px; border-left: 2px solid var(--control-border); color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; font-size: 12px; }
+      .downloads { display: grid; gap: 4px; margin-top: 9px; }
       .downloads .hint { margin: 0; }
-      #monitor { width: 100%; margin-bottom: 12px; }
-      .run-note { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); line-height: 1.5; }
+      #form:not([hidden]) { margin-top: 15px; }
+      .panel[data-state="idle"] #form, .panel[data-state="empty"] #form { margin-top: 0; }
+      .run-note { margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--border); }
+      #clear { margin-top: 8px; padding-left: 0; padding-right: 0; border-color: transparent; color: var(--muted); font-size: 12px; text-align: left; }
+      #clear:hover { color: var(--text); }
       .reopen { padding: 10px 12px; background: var(--surface); border: 1px solid var(--control-border); border-radius: 0; }
       [hidden] { display: none !important; }
-      @media (prefers-color-scheme: dark) { :host { --surface: #202428; --subtle: #282d33; --text: #f0f2f4; --muted: #b6bec8; --border: #464e58; --control-border: #77828e; --control: #272d34; --hover: #353e48; --primary: #e1e7ee; --primary-hover: #fff; --primary-text: #20262d; --focus: #91bce8; --track: #414b56; } }
+      @media (prefers-color-scheme: dark) { :host { --surface: #202828; --subtle: #293333; --text: #edf3f1; --muted: #b2c1bd; --border: #40534e; --control-border: #788e86; --hover: #34433f; --accent: #6ad9bd; --accent-hover: #96e6d2; --accent-text: #123b32; --selected: #23483e; --selected-text: #98ebd5; --track: #3d514b; } }
       @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
     </style>
     <section class="panel" aria-labelledby="title" data-state="idle">
-      <header><div class="heading"><h1 id="title" data-i18n="appTitle">Slack export</h1><div class="source" id="source"></div><p class="hint" id="mode-note"></p></div><button type="button" id="minimize" aria-label="Minimize Slack export" data-i18n-aria-label="minimizeExport" title="Minimize" data-i18n-title="minimize">−</button></header>
+      <header><img id="brand-icon" class="brand-icon" alt="" hidden><div class="heading"><h1 id="title" data-i18n="appTitle">Slack export</h1><div class="source" id="source"></div><p class="hint" id="mode-note"></p></div><button type="button" id="minimize" aria-label="Minimize Slack export" data-i18n-aria-label="minimizeExport" title="Minimize" data-i18n-title="minimize">−</button></header>
       <main>
-        <div class="statusbox" id="statusbox"><div id="status" class="status" role="status" aria-live="polite" aria-atomic="true"></div><p id="summary" class="summary" hidden></p><progress id="progress" value="0" max="10" hidden aria-label="Messages collected" data-i18n-aria-label="messagesCollected"></progress><p id="detail" class="detail" hidden></p><div id="warning" class="warning" hidden></div><p id="export-source" class="hint" hidden></p></div>
+        <div id="statusbox" hidden><div id="status" class="status" role="status" aria-live="polite" aria-atomic="true"></div><p id="summary" class="summary" hidden></p><progress id="progress" value="0" max="10" hidden aria-label="Messages collected" data-i18n-aria-label="messagesCollected"></progress><p id="detail" class="detail" hidden></p><p id="export-source" class="hint" hidden></p><div id="warning" class="warning" hidden></div></div>
+        <div class="actions" id="run-actions" hidden><button id="stop" class="primary" type="button" data-i18n="stopKeepPartial">Stop &amp; keep partial</button></div>
         <div class="downloads" id="downloads" aria-label="Download export" data-i18n-aria-label="downloadExport" hidden><button type="button" class="primary" id="json" data-i18n="downloadExport">Download export</button><p class="hint" data-i18n="jsonHint">JSON with messages and replies.</p></div>
-        <button type="button" id="monitor" data-i18n="openProgress" hidden>Open progress</button>
         <form id="form">
           <fieldset id="settings">
-            <label for="count" data-i18n="messagesLabel">Messages</label><input id="count" name="count" type="number" inputmode="numeric" min="1" max="1000" step="1" value="10" aria-describedby="count-note" required><p class="hint" id="count-note" data-i18n="countHint">1–1,000 main messages. Replies included.</p>
-            <label for="position" data-i18n="startFrom">Start from</label><select id="position"><option value="latest" data-i18n="latestThenOlder">Latest messages, then older</option><option value="current" data-i18n="currentThenOlder">Current position, then older</option></select>
-            <div id="mode-field" hidden><label for="mode" data-i18n="structureLabel">Structure</label><select id="mode"><option value="threads" data-i18n="modeThreads">Messages + replies</option><option value="questions" data-i18n="modeQuestions">Questions + answers</option><option value="reviews" data-i18n="modeReviews">Tasks + review feedback</option></select></div>
-            <details id="loading-options"><summary data-i18n="loadingOptions">Loading options</summary><label for="delay" data-i18n="waitPerStep">Wait per step (ms)</label><input id="delay" type="number" inputmode="numeric" min="300" max="5000" step="100" value="900" required><p class="hint" data-i18n="slowSlackHint">Increase if Slack loads slowly.</p></details>
+            <label class="field-label" for="count" data-i18n="messagesLabel">Messages</label><input id="count" name="count" type="number" inputmode="numeric" min="1" max="1000" step="1" value="10" aria-describedby="count-note" required><p class="hint" id="count-note" data-i18n="countHint">1–1,000 main messages. Replies included.</p>
+            <fieldset id="position" class="setting"><legend data-i18n="startFrom">Start from</legend><div class="segments" id="position-segments"><label class="segment" for="position-latest"><input type="radio" id="position-latest" name="position" value="latest" checked><span data-i18n="positionLatest">Latest</span></label><label class="segment" for="position-current"><input type="radio" id="position-current" name="position" value="current"><span data-i18n="positionCurrent">Current position</span></label></div><p class="hint" data-i18n="positionOlderHint">Continue toward older messages.</p></fieldset>
+            <fieldset id="mode-field" class="setting" hidden><legend data-i18n="structureLabel">Structure</legend><div class="segments" id="mode-segments" style="--count: 3"><label class="segment" for="mode-threads"><input type="radio" id="mode-threads" name="mode" value="threads" checked><span data-i18n="structureThreads">Threads</span></label><label class="segment" for="mode-questions"><input type="radio" id="mode-questions" name="mode" value="questions"><span data-i18n="structureQuestions">Questions</span></label><label class="segment" for="mode-reviews"><input type="radio" id="mode-reviews" name="mode" value="reviews"><span data-i18n="structureReviews">Reviews</span></label></div></fieldset>
+            <details id="loading-options"><summary><span data-i18n="loadingDelay">Loading delay</span><span id="delay-value" aria-hidden="true">500 ms</span></summary><label class="field-label" for="delay" data-i18n="waitPerStep">Wait per step (ms)</label><input id="delay" type="range" min="300" max="5000" step="100" value="500"><div class="delay-caption" aria-hidden="true"><span>300 ms</span><span>5000 ms</span></div><p class="hint" data-i18n="slowSlackHint">Increase if Slack loads slowly.</p></details>
           </fieldset>
-          <div class="actions"><button class="primary" id="start" type="submit" data-i18n="collect">Collect</button><button id="stop" type="button" data-i18n="stopKeepPartial" hidden>Stop &amp; keep partial</button></div>
+          <div class="actions"><button class="primary" id="start" type="submit" data-i18n="collect">Collect</button></div>
         </form>
-        <p class="hint run-note" data-i18n="panelRunHint">Keep Slack open. Progress opens in another tab; your last export stays saved locally.</p>
+        <p class="hint run-note" data-i18n="panelRunHint">Keep this Slack tab open. Your latest export is saved only on this device.</p>
+        <button id="clear" type="button" data-i18n="clearSavedExport" hidden>Clear saved export</button>
       </main>
     </section>
     <button type="button" id="reopen" class="reopen" data-i18n="appTitle" hidden>Slack export</button>`;
   i18n?.localize(shadow);
   host.lang = i18n?.language || "en";
-  document.documentElement.appendChild(host);
-
   const nodes = new Map();
-  const $ = (selector) => {
-    if (!nodes.has(selector)) nodes.set(selector, shadow.querySelector(selector));
-    return nodes.get(selector);
-  };
+  const $ = selector => { if (!nodes.has(selector)) nodes.set(selector, shadow.querySelector(selector)); return nodes.get(selector); };
   const panel = $(".panel");
   const form = $("#form");
-  let collector = null;
-  let dataset = null;
-  let running = false;
-  let stopping = false;
-  let lastContext = null;
-  let runSource = null;
+  if (api?.runtime?.getURL) { $("#brand-icon").src = api.runtime.getURL("icons/icon-32.png"); $("#brand-icon").hidden = false; }
+  let context = null;
   let detectedMode = "threads";
+  let job = null;
+  let recovered = false;
+  let counts = null;
+  let jobFingerprint = null;
+  let storageVersion = 0;
+  let run = null;
+  let ownedRunId = null;
+  let collector = null;
+  let queue = null;
+  let lastProgress = null;
+  let saveBlocked = false;
+  let remoteStopId = null;
+  let downloading = false;
+  let clearing = false;
+  let actionMessage = "";
+  let dataWarning = "";
   let opener = null;
   let lastPanelFocus = null;
-  let runId = null;
-  let runEpoch = 0;
-  let checkpointQueue = null;
-  let lastProgress = null;
-  let detailWarning = "";
-  const serviceWarnings = new Map();
+  let contextTimer = null;
+  let observedRoot = null;
+  let preferencesTouched = false;
+  let minimizedTouched = false;
+  let preferencesTimer = null;
+  let preferenceWrites = Promise.resolve();
+  const warnings = new Map();
+  const preferenceKey = "slackExportPreferences";
 
-  function setText(node, value) {
-    const text = String(value ?? "");
-    if (node.textContent !== text) node.textContent = text;
-  }
-
-  function threadSummary(captured, requested, replies) {
-    return replies === 1 ? t("threadSummaryOneReply", "$1 / $2 threads · $3 reply", [captured, requested, replies]) : t("threadSummary", "$1 / $2 threads · $3 replies", [captured, requested, replies]);
-  }
-
-  function setState(state) { panel.dataset.state = state; }
-
-  function status(message) {
-    $("#statusbox").hidden = !message;
-    if ($("#status").textContent !== String(message ?? "")) detail("");
-    setText($("#status"), message);
-  }
-
-  function detail(message) {
-    const value = String(message || "").trim();
-    setText($("#detail"), value);
-    $("#detail").hidden = !value || value === $("#status").textContent;
-  }
-
-  function busy(button, active, label, idleLabel) {
-    if (active) {
-      button.setAttribute("aria-busy", "true");
-      button.setAttribute("aria-disabled", "true");
-    } else {
-      button.removeAttribute("aria-busy");
-      button.removeAttribute("aria-disabled");
-    }
-    setText(button, active ? label : idleLabel);
-  }
-
-  function renderWarnings() {
-    const text = [...new Set([detailWarning, ...serviceWarnings.values()].filter(Boolean))].join("\n");
-    setText($("#warning"), text);
-    $("#warning").hidden = !text;
-    if (text) $("#statusbox").hidden = false;
-  }
-
-  function warning(message) { detailWarning = message || ""; renderWarnings(); }
-
-  function serviceWarning(key, message) {
-    if (message) serviceWarnings.set(key, message);
-    else serviceWarnings.delete(key);
-    renderWarnings();
-  }
-
-  async function request(message) {
-    const result = await api.runtime.sendMessage(message);
-    if (result?.ok !== true) throw new Error(result?.error || t("requestUnconfirmed", "The extension did not confirm the request."));
-    return result;
-  }
-
-  function createCheckpointQueue(id) {
-    return globalThis.SlackExportCheckpoints.create({
-      capture() {
-        const snapshot = collector?.getSnapshot?.();
-        return snapshot ? { dataset: snapshot, progress: lastProgress } : null;
-      },
-      send: checkpoint => request({ type: "SE_RUN_CHECKPOINT", runId: id, ...checkpoint }),
-      onError(error) {
-        if (runId === id) serviceWarning("save", t("autosaveFailed", "Autosave failed. Keep this Slack tab open and download the result here if saving remains unavailable. $1", [error.message]));
-      },
-    });
-  }
-
-  async function openMonitor(ownerId = runId) {
-    const button = $("#monitor");
-    if (button.getAttribute("aria-busy") === "true") return;
-    busy(button, true, t("openingProgress", "Opening progress…"));
-    try {
-      await request({ type: "SE_OPEN_MONITOR" });
-      if (ownerId === runId) serviceWarning("monitor", "");
-    } catch (error) {
-      if (ownerId === runId) serviceWarning("monitor", t("monitorOpenFailed", "Could not open the progress tab. Collection can continue here. $1", [error.message]));
-    } finally { busy(button, false, "", t("openProgress", "Open progress")); }
-  }
-
-  function refreshContext() {
-    let current = null;
-    try { current = globalThis.SlackExportDOM.channelContext(document, location); }
-    catch { /* A temporarily missing Slack pane is handled at collection time. */ }
-    if (!running && current?.channel_id !== lastContext?.channel_id) $("#mode").value = "threads";
-    lastContext = current;
-    const displayed = running ? runSource : current;
-    detectedMode = format.resolveMode(displayed?.channel_id, "auto");
-    const known = detectedMode !== "threads";
-    setText($("#source"), displayed?.channel_name || displayed?.channel_id || t("openSlackChannel", "Open a Slack channel."));
-    $("#mode-field").hidden = known;
-    $("#mode").disabled = running || known;
-    $("#mode-note").hidden = !known;
-    setText($("#mode-note"), detectedMode === "questions" ? t("modeQuestions", "Questions + answers") : detectedMode === "reviews" ? t("modeReviews", "Tasks + review feedback") : "");
-    if (!running) $("#start").disabled = !current?.channel_id;
-    const otherSource = dataset && !running && dataset.source?.channel_id !== current?.channel_id;
-    $("#export-source").hidden = !otherSource;
-    if (otherSource) setText($("#export-source"), t("savedExportSource", "Saved export: $1", [dataset.source?.channel_name || dataset.source?.channel_id || t("previousChannel", "previous channel")]));
-  }
-
-  function canFocus(node) {
-    return node?.isConnected && !node.disabled && !node.closest("[hidden]") && node.getClientRects().length > 0;
-  }
-
+  function text(selector, value) { const node = $(selector); const content = String(value ?? ""); if (node.textContent !== content) node.textContent = content; }
+  function warning(key, value) { if (value) warnings.set(key, String(value)); else warnings.delete(key); }
+  function running() { return Boolean(run); }
+  function active() { return running() || jobs.active(job); }
+  function currentView() { return run ? { id: run.id, source: run.source, options: run.options, state: run.stopping ? "stopping" : "running", progress: lastProgress } : job; }
+  function radio(name) { return shadow.querySelector(`input[name="${name}"]:checked`)?.value; }
+  function selectRadio(name, value) { const node = shadow.querySelector(`input[name="${name}"][value="${value}"]`); if (node) node.checked = true; updateSegments(name); }
+  function updateSegments(name) { const inputs = [...shadow.querySelectorAll(`input[name="${name}"]`)]; $(`#${name}-segments`).style.setProperty("--index", Math.max(0, inputs.findIndex(input => input.checked))); }
+  function updateDelay() { const value = t("delayValue", "$1 ms", [$("#delay").value]); text("#delay-value", value); $("#delay").setAttribute("aria-valuetext", value); }
+  function buttonState(selector, busy, label) { $(selector).setAttribute("aria-disabled", String(busy)); $(selector).setAttribute("aria-busy", String(busy)); text(selector, label); }
+  function canFocus(node) { return node?.isConnected && !node.disabled && !node.matches?.(":disabled") && !node.closest("[hidden]") && node.getClientRects().length > 0; }
   function focus(node) {
     if (!canFocus(node)) return;
     node.focus({ preventScroll: true });
-    if (panel.contains(node)) {
-      const viewport = $("main").getBoundingClientRect();
-      const rect = node.getBoundingClientRect();
-      if (rect.top < viewport.top || rect.bottom > viewport.bottom) node.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    if (panel.contains(node)) { const viewport = $("main").getBoundingClientRect(); const rect = node.getBoundingClientRect(); if (rect.top < viewport.top || rect.bottom > viewport.bottom) node.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" }); }
+  }
+  function sameChannel(left, right) { return left?.channel_id && left.channel_id === right?.channel_id && left.workspace_id === right?.workspace_id; }
+
+  function updateJob(next, fromStorage = false) {
+    if (!fromStorage || jobs.active(next)) recovered = false;
+    else if (next && (!job || job.id !== next.id)) recovered = true;
+    job = next;
+    const raw = next?.dataset;
+    const fingerprint = next?.id && next.updatedAt ? JSON.stringify([next.id, next.updatedAt, next.state, storageVersion, next.error, raw?.status, raw?.stop_reason, raw?.threads?.length, raw?.warnings?.length, next.progress?.collected, next.progress?.replies]) : null;
+    if (fingerprint !== null && fingerprint === jobFingerprint) return;
+    jobFingerprint = fingerprint;
+    counts = null;
+    dataWarning = "";
+    if (!next || !jobs.active(next)) remoteStopId = null;
+    if (next?.dataset) {
+      try {
+        counts = format.counts(next.dataset);
+        const notes = [...(next.dataset.warnings || [])];
+        if (!jobs.active(next)) {
+          const unverified = counts.partial_threads + counts.unknown_threads;
+          if (unverified) notes.unshift(t("unverifiedThreads", "Threads with missing or unverified replies: $1. The export includes details.", [unverified]));
+          if (next.dataset.status !== "complete" && next.dataset.status !== "stopped" && next.dataset.stop_reason && !notes.length) notes.push(format.runNote(next.dataset.stop_reason));
+        }
+        dataWarning = [...new Set(notes.map(String))].join("\n");
+        warning("data", "");
+      } catch (error) { warning("data", t("snapshotReadFailed", "The saved snapshot could not be read: $1", [error.message])); }
+    } else warning("data", "");
+  }
+
+  function render() {
+    const previousFocus = shadow.activeElement;
+    const view = currentView();
+    const isActive = active();
+    const stopping = Boolean(run?.stopping || (job && remoteStopId === job.id) || view?.state === "stopping");
+    const captured = run ? Math.max(0, Number(lastProgress?.collected || 0)) : counts?.captured_threads || 0;
+    const replies = run ? Math.max(0, Number(lastProgress?.replies || 0)) : counts?.captured_replies || 0;
+    const requested = Number(run?.options.count || counts?.requested_threads || view?.options?.count || view?.progress?.requested || 0);
+    const hasData = captured > 0;
+    const partial = isActive || job?.state === "interrupted" || job?.dataset?.status !== "complete";
+    const known = detectedMode !== "threads";
+    panel.dataset.state = isActive ? stopping ? "stopping" : "running" : job ? hasData ? partial ? "partial" : "complete" : "empty" : warnings.size ? "error" : "idle";
+    $("#settings").disabled = isActive || clearing;
+    $("#form").hidden = isActive;
+    $("#start").disabled = !context?.channel_id || clearing;
+    $("#mode-field").hidden = known;
+    $("#mode-note").hidden = !known;
+    text("#mode-note", detectedMode === "questions" ? t("modeQuestions", "Questions + answers") : detectedMode === "reviews" ? t("modeReviews", "Tasks + review feedback") : "");
+    text("#source", context?.channel_name || context?.channel_id || t("openSlackChannel", "Open a Slack channel."));
+    text("#start", hasData ? t("collectAgain", "Collect again") : t("collect", "Collect"));
+    $("#start").classList.toggle("primary", !hasData);
+    $("#run-actions").hidden = !isActive;
+    buttonState("#stop", stopping, stopping ? t("stopping", "Stopping…") : t("stopKeepPartial", "Stop & keep partial"));
+    $("#downloads").hidden = !hasData;
+    $("#json").classList.toggle("primary", !isActive);
+    buttonState("#json", downloading, downloading ? t("requestingDownload", "Preparing download…") : partial ? t("downloadPartialExport", "Download partial export") : t("downloadExport", "Download export"));
+    $("#clear").hidden = !job || isActive;
+    buttonState("#clear", clearing, clearing ? t("clearingSavedExport", "Clearing saved export…") : t("clearSavedExport", "Clear saved export"));
+    $("#summary").hidden = !view;
+    text("#summary", replies === 1 ? t("threadSummaryOneReply", "$1 / $2 threads · $3 reply", [captured, requested || "?", replies]) : t("threadSummary", "$1 / $2 threads · $3 replies", [captured, requested || "?", replies]));
+    $("#progress").hidden = !view || !requested;
+    $("#progress").max = Math.max(1, requested);
+    $("#progress").value = Math.min(captured, requested);
+    const detail = isActive && !stopping ? String(view?.progress?.detail || "") : "";
+    text("#detail", detail);
+    $("#detail").hidden = !detail;
+    const otherSource = view?.source && !sameChannel(view.source, context);
+    $("#export-source").hidden = !otherSource;
+    text("#export-source", otherSource ? t("savedExportSource", "Saved export: $1", [view.source.channel_name || view.source.channel_id]) : "");
+    let status = "";
+    if (clearing) status = t("clearingSavedExport", "Clearing saved export…");
+    else if (stopping) status = t("stoppingKeepMessages", "Stopping and keeping captured messages…");
+    else if (run && !run.id) status = t("preparingCollection", "Preparing collection…");
+    else if (run?.saving) status = t("savingExport", "Saving export…");
+    else if (isActive && !run) status = t("otherRunActive", "A collection is running in another Slack tab. You can follow or stop it here.");
+    else if (isActive) status = lastProgress?.phase === "positioning" ? t("findingLatest", "Finding the latest messages…") : t("collectingMessages", "Collecting messages and replies…");
+    else if (job?.state === "interrupted") status = hasData ? t("recoveredInterrupted", "Recovered partial export. Collection was interrupted.") : t("interruptedBeforeSaved", "Collection interrupted before any messages were saved.");
+    else if (job && !hasData) status = t("noMessagesCollected", "No messages collected.");
+    else if (job?.dataset?.status === "stopped") status = t("stoppedReady", "Stopped. Captured messages are ready.");
+    else if (hasData) status = partial ? t("partialReady", "Partial export ready.") : recovered ? t("recoveredReady", "Recovered export. Ready to download.") : t("panelReady", "Ready to download.");
+    if (!isActive && downloading) status = t("requestingDownload", "Preparing download…");
+    else if (actionMessage) status = actionMessage;
+    text("#status", status);
+    const messages = [...new Set([run ? "" : dataWarning, run ? "" : job?.error, ...warnings.values()].filter(Boolean))].join("\n");
+    text("#warning", messages);
+    $("#warning").hidden = !messages;
+    $("#statusbox").hidden = !status && !messages && !view;
+    text("#reopen", isActive ? t("exportCount", "Export: $1 / $2", [captured, requested || "?"]) : hasData ? t("threadsReady", "$1 threads ready", [captured]) : t("appTitle", "Slack export"));
+    if (!panel.hidden && panel.contains(previousFocus) && !canFocus(previousFocus)) focus(isActive ? $("#stop") : hasData ? $("#json") : $("#count"));
+  }
+
+  async function request(message) {
+    const response = await api.runtime.sendMessage(message);
+    if (response?.ok !== true) throw new Error(response?.error || t("requestUnconfirmed", "The extension did not confirm the request."));
+    return response;
+  }
+  const watcher = jobs.watch({
+    request: () => request({ type: "SE_GET_JOB" }),
+    onChange(next) {
+      if (run || saveBlocked) return;
+      // A delayed running snapshot must not replace our acknowledged final result.
+      if (job?.id === next?.id && !jobs.active(job) && jobs.active(next)) return;
+      if (job?.id !== next?.id || job?.state !== next?.state) actionMessage = "";
+      updateJob(next, true);
+      warning("load", "");
+      render();
+    },
+    onError(error) { warning("load", t("savedExportLoadFailed", "Could not load the saved export. $1", [error.message])); render(); },
+  });
+
+  function refreshContext() {
+    let current = null;
+    try { current = globalThis.SlackExportDOM.channelContext(document, location); } catch (_) { /* A temporarily missing Slack view is reported on collection. */ }
+    context = current;
+    detectedMode = format.resolveMode(current?.channel_id, "auto");
+    if (run && !sameChannel(run.source, current)) stopRun("channel_changed");
+    render();
+  }
+  const rootObserver = new MutationObserver(() => { if (!host.isConnected) reattach(); });
+  function reattach() {
+    const root = document.documentElement;
+    if (root && !host.isConnected) root.appendChild(host);
+    if (root && root !== observedRoot) { rootObserver.disconnect(); rootObserver.observe(root, { childList: true }); observedRoot = root; }
+  }
+  function show({ focus: takeFocus = true } = {}) {
+    reattach();
+    if (takeFocus) {
+      const previous = shadow.activeElement || document.activeElement;
+      if (previous === $("#reopen") || (previous && previous !== host && !panel.contains(previous))) opener = previous;
+      panel.hidden = false;
+      $("#reopen").hidden = true;
+      minimizedTouched = true;
+      savePreferences();
     }
-  }
-
-  function show() {
-    const active = shadow.activeElement || document.activeElement;
-    if (active === $("#reopen") || (active && active !== host && !panel.contains(active))) opener = active;
-    panel.hidden = false;
-    $("#reopen").hidden = true;
     refreshContext();
-    const target = canFocus(lastPanelFocus) ? lastPanelFocus : running ? $("#stop") : dataset?.threads?.length ? $("#json") : $("#count");
-    focus(target);
+    if (!run && !saveBlocked) void watcher.refresh();
+    if (takeFocus) focus(canFocus(lastPanelFocus) ? lastPanelFocus : active() ? $("#stop") : counts?.captured_threads ? $("#json") : $("#count"));
   }
-
   function minimize() {
     const hadFocus = panel.contains(shadow.activeElement);
     panel.hidden = true;
     $("#reopen").hidden = false;
-    if (!hadFocus) return;
-    if (opener && opener !== document.body && opener !== document.documentElement && canFocus(opener)) focus(opener);
-    else focus($("#reopen"));
+    minimizedTouched = true;
+    savePreferences();
+    if (hadFocus) focus(opener && opener !== document.body && opener !== document.documentElement && canFocus(opener) ? opener : $("#reopen"));
   }
+  function contextChanged() { reattach(); refreshContext(); }
 
-  function setRunning(value) {
-    const previousFocus = shadow.activeElement;
-    const transferFocus = value ? form.contains(previousFocus) : previousFocus === $("#stop");
-    running = value;
-    $("#settings").disabled = value;
-    $("#settings").hidden = value;
-    $("#start").hidden = value;
-    $("#stop").hidden = !value;
-    $("#stop").removeAttribute("aria-disabled");
-    setText($("#stop"), t("stopKeepPartial", "Stop & keep partial"));
-    if (!value) {
-      stopping = false;
-      refreshContext();
-      setText($("#start"), dataset?.threads?.length ? t("collectAgain", "Collect again") : t("collect", "Collect"));
-    }
-    if (transferFocus && !panel.hidden) focus(value ? $("#stop") : dataset?.threads?.length ? $("#json") : $("#count"));
+  function optionsFromForm() { return { count: Number($("#count").value), position: radio("position"), mode: detectedMode === "threads" ? radio("mode") : "auto", delayMs: Number($("#delay").value) }; }
+  function safePreferences(value = {}) {
+    return {
+      count: Number.isInteger(value.count) && value.count >= 1 && value.count <= 1000 ? value.count : 10,
+      position: ["latest", "current"].includes(value.position) ? value.position : "latest",
+      mode: ["threads", "questions", "reviews"].includes(value.mode) ? value.mode : "threads",
+      delayMs: Number.isInteger(value.delayMs) && value.delayMs >= 300 && value.delayMs <= 5000 && value.delayMs % 100 === 0 ? value.delayMs : 500,
+      minimized: value.minimized === true,
+    };
   }
+  let preferencesReady;
+  function savePreferences() {
+    clearTimeout(preferencesTimer);
+    preferencesTimer = setTimeout(() => {
+      preferenceWrites = preferenceWrites.then(async () => {
+        await preferencesReady;
+        if (!api?.storage?.local?.set) return;
+        const preferences = safePreferences({ ...optionsFromForm(), mode: radio("mode"), minimized: panel.hidden });
+        await api.storage.local.set({ [preferenceKey]: preferences });
+        warning("preferences", "");
+      }).catch(error => { warning("preferences", t("preferencesSaveFailed", "Your settings could not be saved. You can still collect messages. $1", [error.message])); render(); });
+    }, 150);
+  }
+  preferencesReady = (async () => {
+    try {
+      const stored = api?.storage?.local?.get ? (await api.storage.local.get(preferenceKey))[preferenceKey] : null;
+      const preferences = safePreferences(stored || {});
+      if (!preferencesTouched) { $("#count").value = String(preferences.count); selectRadio("position", preferences.position); selectRadio("mode", preferences.mode); $("#delay").value = String(preferences.delayMs); updateDelay(); }
+      if (autoload && !minimizedTouched && preferences.minimized) { panel.hidden = true; $("#reopen").hidden = false; }
+    } catch (error) { warning("preferences", t("preferencesLoadFailed", "Saved settings are unavailable; the defaults are ready to use. $1", [error.message])); }
+    render();
+  })();
 
   function onProgress(event = {}) {
     lastProgress = { ...event };
-    if (!stopping && event.phase !== "done") {
-      status(event.phase === "positioning" ? t("findingLatest", "Finding the latest messages…") : t("collectingMessages", "Collecting messages and replies…"));
-      detail(event.phase === "positioning" ? "" : event.detail);
-    }
-    const collected = Math.max(0, Number(event.collected || 0));
-    const requested = Math.max(1, Number(event.requested || $("#count").value));
-    $("#progress").max = requested;
-    $("#progress").value = Math.min(collected, requested);
-    $("#progress").hidden = false;
-    $("#summary").hidden = false;
-    setText($("#summary"), threadSummary(collected, requested, Number(event.replies || 0)));
-    setText($("#reopen"), t("exportCount", "Export: $1 / $2", [collected, requested]));
-    if (event.warning) warning(t("partialTextWarning", "Some text could not be collected. Details will be included in the export."));
-    if (checkpointQueue && event.phase !== "done") {
-      checkpointQueue.push();
-    }
+    if (event.warning) warning("partial", t("partialTextWarning", "Some text could not be collected. Details will be included in the export."));
+    if (queue && event.phase !== "done") queue.push();
+    render();
+  }
+  function stopRun(reason = "user_stopped") {
+    if (!run || run.stopping) return;
+    run.stopping = true;
+    run.reason = reason;
+    actionMessage = "";
+    if (reason === "channel_changed") warning("route", t("collector_channel_changed", "Slack changed channels or workspaces. The export stopped to keep conversations separate."));
+    if (reason === "source_tab_reloaded") warning("route", t("collector_source_reloaded", "The Slack page was reloaded or left. Collection stopped; captured messages were kept."));
+    collector?.stop(reason);
+    render();
+  }
+  function emptyResult(source, options, error) {
+    return { schema_version: "1.0", exported_at: new Date().toISOString(), source, selection: { requested_count: options.count, position: options.position, mode: options.mode }, status: "error", stop_reason: "collection_error", threads: [], warnings: [error] };
   }
 
-  function showResult(raw) {
-    dataset = format.enrich(raw);
-    const c = dataset.counts;
-    $("#summary").hidden = false;
-    setText($("#summary"), threadSummary(c.captured_threads, c.requested_threads ?? "?", c.captured_replies));
-    $("#progress").max = Math.max(1, c.requested_threads || c.captured_threads);
-    $("#progress").value = c.captured_threads;
-    $("#progress").hidden = !c.captured_threads;
-    $("#downloads").hidden = !c.captured_threads;
-    const unverified = c.partial_threads + c.unknown_threads;
-    const notes = [...(dataset.warnings || [])];
-    if (unverified) notes.unshift(t("unverifiedThreads", "Threads with missing or unverified replies: $1. The export includes details.", [unverified]));
-    if (dataset.status !== "complete" && dataset.status !== "stopped" && dataset.stop_reason && !notes.length) notes.push(format.runNote(dataset.stop_reason));
-    warning([...new Set(notes)].join("\n"));
-    if (!c.captured_threads) {
-      setState(dataset.status === "error" ? "error" : "empty");
-      status(dataset.status === "stopped" ? t("stoppedBeforeMessages", "Stopped before any messages were collected.") : t("noMessagesCollected", "No messages collected."));
-      if (!notes.length) warning(t("checkChannelMessages", "Check that the channel's messages are visible, then try again."));
-    } else if (dataset.status === "complete") {
-      setState("complete");
-      status(t("panelReady", "Ready to download."));
-    } else if (dataset.status === "stopped") {
-      setState("stopped");
-      status(t("stoppedReady", "Stopped. Captured messages are ready."));
-    } else {
-      setState("partial");
-      status(t("partialReady", "Partial export ready."));
-    }
-    setText($("#reopen"), c.captured_threads ? t("threadsReady", "$1 threads ready", [c.captured_threads]) : t("appTitle", "Slack export"));
-  }
-
-  form.addEventListener("invalid", (event) => {
-    if (event.target === $("#delay")) $("#loading-options").open = true;
-  }, true);
-
-  form.addEventListener("submit", async (event) => {
+  form.addEventListener("submit", async event => {
     event.preventDefault();
-    if (running || !form.reportValidity()) return;
+    if (active() || clearing || !form.reportValidity()) return;
     refreshContext();
-    if (!lastContext?.channel_id) { setState("empty"); status(t("openChannelToCollect", "Open a Slack channel to collect messages.")); return; }
-    const count = Number($("#count").value);
-    const delayMs = Number($("#delay").value);
-    if (!Number.isInteger(count) || count < 1 || count > 1000 || !Number.isInteger(delayMs) || delayMs < 300 || delayMs > 5000) {
-      setState("error");
-      status(t("invalidOptions", "Choose 1–1,000 messages and a wait of 300–5,000 ms."));
-      return;
+    if (!context?.channel_id) { actionMessage = t("openChannelToCollect", "Open a Slack channel to collect messages."); render(); return; }
+    const options = optionsFromForm();
+    if (!Number.isInteger(options.count) || options.count < 1 || options.count > 1000 || !["latest", "current"].includes(options.position) || !Number.isInteger(options.delayMs) || options.delayMs < 300 || options.delayMs > 5000 || options.delayMs % 100 !== 0) {
+      actionMessage = t("invalidOptions", "Choose 1–1,000 messages and a wait of 300–5,000 ms."); render(); return;
     }
-    const options = { count, position: $("#position").value, mode: detectedMode === "threads" ? $("#mode").value : "auto", delayMs };
-    runSource = { ...lastContext };
-    const previousDataset = dataset;
-    runEpoch += 1;
-    runId = null;
-    checkpointQueue = null;
+    watcher.pause();
+    savePreferences();
+    warnings.clear();
+    actionMessage = "";
     lastProgress = null;
-    serviceWarnings.clear();
-    $("#downloads").hidden = true;
-    $("#export-source").hidden = true;
-    warning("");
-    $("#progress").value = 0;
-    $("#progress").max = count;
-    $("#progress").hidden = false;
-    $("#summary").hidden = true;
-    setState("loading");
-    setRunning(true);
-    status(t("preparingCollection", "Preparing collection…"));
     collector = null;
+    queue = null;
+    ownedRunId = null;
+    const source = { ...context };
+    run = { id: null, source, options, stopping: false, reason: null, saving: false };
+    render();
     let outcome = null;
     let runError = "";
+    let finalSaved = false;
     try {
-      const begin = await request({ type: "SE_RUN_BEGIN", source: runSource, options });
+      const begin = await request({ type: "SE_RUN_BEGIN", source, options, pageId: globalThis.__SlackExportPageId });
       if (typeof begin.runId !== "string" || !begin.runId) throw new Error(t("missingCollectionId", "The extension did not assign a collection ID."));
-      runId = begin.runId;
-      dataset = null;
-      checkpointQueue = createCheckpointQueue(runId);
-      $("#monitor").hidden = false;
+      run.id = begin.runId;
+      ownedRunId = run.id;
+      saveBlocked = false;
+      updateJob({ id: run.id, source, options, state: "running", dataset: null, progress: null });
+      refreshContext();
+      if (run.reason === "channel_changed") throw new Error(t("collector_channel_changed", "Slack changed channels or workspaces. The export stopped to keep conversations separate."));
       collector = new globalThis.SlackExportCollector({ onProgress });
-      // Begin work in this same Slack tab before opening the separate monitor.
-      // In particular, the current-position choice must not navigate Slack.
+      const id = run.id;
+      queue = globalThis.SlackExportCheckpoints.create({
+        capture() { const snapshot = collector?.getSnapshot?.(); return snapshot ? { dataset: snapshot, progress: lastProgress } : null; },
+        send: checkpoint => request({ type: "SE_RUN_CHECKPOINT", runId: id, ...checkpoint }),
+        onError(error) { if (run?.id === id) { warning("save", t("autosaveFailed", "Autosave failed. Keep this Slack tab open and download the result here if saving remains unavailable. $1", [error.message])); render(); } },
+      });
       const task = collector.start(options);
-      if (stopping) collector.stop();
-      void openMonitor(runId);
+      if (run.stopping) collector.stop(run.reason);
       outcome = await task;
     } catch (error) {
       runError = error?.message || String(error);
-      if (runId) {
-        const snapshot = collector?.getSnapshot?.();
-        if (snapshot) outcome = { ...snapshot, status: "error", stop_reason: runError, warnings: [...(snapshot.warnings || []), runError] };
-        lastProgress = { phase: "error", detail: runError };
-      } else {
-        // A refused begin must not discard an export that is still in memory.
-        if (previousDataset) showResult(previousDataset);
-        setState("error");
-        status(previousDataset?.threads?.length ? t("beginFailedPrevious", "Could not start. Your previous export is still available.") : t("beginFailed", "Could not start collection."));
-        warning(runError);
-        $("#progress").hidden = true;
-        setText($("#reopen"), t("needsAttention", "Slack export — needs attention"));
-      }
+      if (run.id) { outcome = collector?.getSnapshot?.() || emptyResult(source, options, runError); outcome = { ...outcome, status: outcome.threads.length ? "partial" : "error", stop_reason: "collection_error", warnings: [...new Set([...(outcome.warnings || []), runError])] }; lastProgress = { phase: "error", detail: runError }; }
+      else { actionMessage = counts?.captured_threads ? t("beginFailedPrevious", "Could not start. Your previous export is still available.") : t("beginFailed", "Could not start collection."); warning("begin", runError); }
     } finally {
-      if (runId) {
-        status(t("savingExport", "Saving export…"));
-        try { await checkpointQueue?.flush(); }
-        catch (error) { serviceWarning("save", t("autosaveFlushFailed", "Autosave failed. Keep this tab open. $1", [error.message])); }
-        try {
-          await request({ type: "SE_RUN_END", runId, dataset: outcome, progress: lastProgress, ...(runError ? { error: runError } : {}) });
-          serviceWarning("save", "");
-        } catch (error) {
-          serviceWarning("save", t("exportSaveFailed", "Could not save this export on this device. Download it here before closing this Slack tab. $1", [error.message]));
+      const completedRun = run;
+      if (completedRun.id) {
+        if (["channel_changed", "source_tab_reloaded"].includes(completedRun.reason) && outcome) {
+          const note = completedRun.reason === "channel_changed" ? t("collector_channel_changed", "Slack changed channels or workspaces. The export stopped to keep conversations separate.") : t("collector_source_reloaded", "The Slack page was reloaded or left. Collection stopped; captured messages were kept.");
+          outcome = { ...outcome, status: outcome.threads.length ? "partial" : "error", stop_reason: completedRun.reason, warnings: [...new Set([...(outcome.warnings || []), note])] };
         }
-        checkpointQueue = null;
-        if (outcome) showResult(outcome);
-        else {
-          setState("error");
-          status(t("couldNotCollect", "Could not collect messages."));
-          warning(runError || t("collectionStoppedEmpty", "Collection stopped before any messages were captured."));
-          $("#progress").hidden = true;
-          setText($("#reopen"), t("needsAttention", "Slack export — needs attention"));
-        }
+        completedRun.saving = true;
+        render();
+        await queue?.flush();
+        try { await request({ type: "SE_RUN_END", runId: completedRun.id, dataset: outcome, progress: lastProgress, ...(runError ? { error: runError } : {}) }); warning("save", ""); finalSaved = true; }
+        catch (error) { saveBlocked = true; warning("save", t("exportSaveFailed", "Could not save this export on this device. Download it here before closing this Slack tab. $1", [error.message])); }
+        updateJob({ id: completedRun.id, source, options, state: outcome?.stop_reason === "source_tab_reloaded" ? "interrupted" : "finished", dataset: outcome, progress: lastProgress, error: outcome ? null : runError });
+        warning("partial", "");
       }
-      setRunning(false);
+      run = null;
+      queue = null;
+      actionMessage = completedRun.id ? "" : actionMessage;
+      refreshContext();
+      if (finalSaved || !saveBlocked) void watcher.resume();
     }
   });
 
-  function stopRun() {
-    if (!running || stopping) return;
-    stopping = true;
-    // Keep focus on the control while stopping; a disabled button loses focus.
-    $("#stop").setAttribute("aria-disabled", "true");
-    setText($("#stop"), t("stopping", "Stopping…"));
-    status(t("stoppingKeepMessages", "Stopping and keeping captured messages…"));
-    collector?.stop();
+  async function stop() {
+    if (run) { stopRun(); return; }
+    if (!jobs.active(job) || job.state === "stopping" || remoteStopId === job.id) return;
+    const id = job.id;
+    remoteStopId = id;
+    actionMessage = "";
+    watcher.pause();
+    render();
+    try { await request({ type: "SE_STOP", runId: id }); warning("stop", ""); }
+    catch (error) { if (job?.id === id) { remoteStopId = null; warning("stop", t("stopFailed", "Could not stop collection. $1", [error.message])); } }
+    render();
+    void watcher.resume();
   }
-  $("#stop").addEventListener("click", stopRun);
-
   async function download() {
-    if (!dataset) return;
-    const button = $("#json");
-    if (button.getAttribute("aria-busy") === "true") return;
-    const selectedDataset = dataset;
-    busy(button, true, t("requestingDownload", "Preparing download…"));
-    status(t("requestingDownload", "Preparing download…"));
+    if (downloading) return;
+    const view = currentView();
+    if (!view) return;
+    const selectedId = view.id;
+    const selectedCollector = run ? collector : null;
+    const savedDataset = !run && counts ? job.dataset : null;
+    if (selectedCollector ? !lastProgress?.collected : !savedDataset?.threads?.length) return;
+    const selectedState = view.state;
+    downloading = true;
+    actionMessage = "";
+    warning("download", "");
+    render();
     try {
       await new Promise(resolve => setTimeout(resolve, 0));
-      const text = format.toJSON(selectedDataset);
-      const result = await api.runtime.sendMessage({ type: "SE_DOWNLOAD", text, filename: format.filename(selectedDataset), mime: "application/json" });
-      if (result?.ok === false || result?.error) throw new Error(result.error || t("downloadCouldNotStart", "The download could not be started."));
-      if (dataset === selectedDataset) status(t("downloadRequested", "Export download requested."));
+      const raw = selectedCollector ? selectedCollector.getSnapshot() : savedDataset;
+      const selected = jobs.snapshot(raw, selectedState);
+      await request({ type: "SE_DOWNLOAD", text: format.toJSON(selected), filename: format.filename(selected), mime: "application/json" });
+      if (!active() && currentView()?.id === selectedId) actionMessage = t("downloadRequested", "Export download requested.");
+    } catch (error) { warning("download", t("downloadFailed", "Download failed. $1", [error.message])); }
+    finally { downloading = false; render(); }
+  }
+  async function clear() {
+    if (!job || active() || clearing) return;
+    const id = job.id;
+    clearing = true;
+    watcher.pause();
+    actionMessage = "";
+    warning("clear", "");
+    render();
+    try {
+      await request({ type: "SE_CLEAR_JOB", runId: id });
+      if (job?.id === id) { updateJob(null); collector = null; ownedRunId = null; saveBlocked = false; warnings.clear(); actionMessage = t("savedExportCleared", "Saved export cleared."); }
     } catch (error) {
-      if (dataset === selectedDataset) {
-        status(t("downloadFailedAvailable", "Download could not start. Your export is still available."));
-        warning(error?.message || String(error));
-      } else serviceWarning("download", t("downloadFailed", "Download failed. $1", [error?.message || String(error)]));
-    } finally { busy(button, false, "", t("downloadExport", "Download export")); }
+      // Clear explicitly releases this local result. If another run replaced it,
+      // leave that newer saved run untouched and let the panel follow it.
+      let replacement;
+      try { replacement = (await request({ type: "SE_GET_JOB" })).job || null; }
+      catch (_) { /* Preserve the local copy if the current job is unknown. */ }
+      if (replacement !== undefined && replacement?.id !== id) {
+        saveBlocked = false;
+        collector = null;
+        ownedRunId = null;
+        warnings.clear();
+        updateJob(replacement, true);
+        actionMessage = replacement ? "" : t("savedExportCleared", "Saved export cleared.");
+      } else warning("clear", t("clearSavedFailed", "Could not clear the saved export. $1", [error.message]));
+    }
+    finally { clearing = false; render(); if (!saveBlocked) void watcher.resume(); }
   }
 
-  shadow.addEventListener("focusin", (event) => {
-    if (panel.contains(event.target) && event.target !== $("#minimize")) lastPanelFocus = event.target;
-  });
-  shadow.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !event.defaultPrevented && !panel.hidden && panel.contains(event.target)) {
-      event.preventDefault();
-      event.stopPropagation();
-      minimize();
-    }
-  });
-  $("#mode").addEventListener("change", refreshContext);
+  shadow.addEventListener("focusin", event => { if (panel.contains(event.target) && event.target !== $("#minimize")) lastPanelFocus = event.target; });
+  shadow.addEventListener("keydown", event => { if (event.key === "Escape" && !event.defaultPrevented && !panel.hidden && panel.contains(event.target)) { event.preventDefault(); event.stopPropagation(); minimize(); } });
+  $("#settings").addEventListener("input", () => { preferencesTouched = true; updateSegments("position"); updateSegments("mode"); updateDelay(); savePreferences(); });
+  $("#settings").addEventListener("change", () => { preferencesTouched = true; updateSegments("position"); updateSegments("mode"); updateDelay(); savePreferences(); });
   $("#minimize").addEventListener("click", minimize);
-  $("#reopen").addEventListener("click", show);
+  $("#reopen").addEventListener("click", () => show({ focus: true }));
+  $("#stop").addEventListener("click", stop);
   $("#json").addEventListener("click", download);
-  $("#monitor").addEventListener("click", () => { void openMonitor(); });
-  api?.runtime?.onMessage?.addListener((message) => {
-    if (message?.type === "SE_SHOW") { show(); return Promise.resolve({ ok: true }); }
-    if (message?.type === "SE_RUN_STATUS" || message?.type === "SE_STOP_RUN") {
-      if (!runId || message.runId !== runId) return Promise.resolve({ ok: false, error: t("wrongRunTab", "This collection does not belong to this Slack tab.") });
+  $("#clear").addEventListener("click", clear);
+  api?.runtime?.onMessage?.addListener(message => {
+    if (message?.type === "SE_SHOW") { show({ focus: message.focus !== false }); return Promise.resolve({ ok: true }); }
+    if (message?.type === "SE_CONTEXT_CHANGED") { contextChanged(); return Promise.resolve({ ok: true }); }
+    if (["SE_RUN_STATUS", "SE_STOP_RUN"].includes(message?.type)) {
+      if (!ownedRunId || message.runId !== ownedRunId) return Promise.resolve({ ok: false, error: t("wrongRunTab", "This collection does not belong to this Slack tab.") });
       if (message.type === "SE_STOP_RUN") { stopRun(); return Promise.resolve({ ok: true }); }
-      // Remain alive through the final checkpoint flush and END acknowledgement.
-      return Promise.resolve({ ok: true, runId, running });
+      return Promise.resolve({ ok: true, runId: ownedRunId, running: Boolean(run?.id === ownedRunId) });
     }
     return undefined;
   });
-  // Slack navigates without reloading the document. Refresh only an idle,
-  // visible panel; never change the active collection's source or take focus.
-  const contextTimer = setInterval(() => {
-    if (!host.isConnected) { clearInterval(contextTimer); return; }
-    if (!running && !panel.hidden && !document.hidden) refreshContext();
-  }, 1000);
-  globalThis.SlackExportPanel = Object.freeze({ show, minimize });
-  show();
-
-  async function restoreSavedExport() {
-    const epoch = runEpoch;
-    try {
-      const response = await request({ type: "SE_GET_JOB" });
-      if (runEpoch !== epoch || running) return;
-      const job = response.job;
-      if (!job) return;
-      $("#monitor").hidden = false;
-      if (["finished", "interrupted"].includes(job.state) && Array.isArray(job.dataset?.threads)) {
-        const restored = job.state === "interrupted" ? {
-          ...job.dataset,
-          status: "partial",
-          warnings: [...(job.dataset.warnings || []), job.error || t("recoveredOnlySaved", "Collection was interrupted; only saved messages were recovered.")],
-        } : job.dataset;
-        showResult(restored);
-        if (restored.threads.length) status(job.state === "interrupted" ? t("recoveredInterrupted", "Recovered partial export. Collection was interrupted.") : t("recoveredReady", "Recovered export. Ready to download."));
-        refreshContext();
-        setText($("#start"), restored.threads.length ? t("collectAgain", "Collect again") : t("collect", "Collect"));
-      } else if (["running", "stopping"].includes(job.state)) {
-        status(t("otherRunActive", "A collection is running in another Slack tab. Open progress to follow it."));
-      } else if (job.error) {
-        setState("error");
-        status(t("savedCollectionEmpty", "The saved collection ended before messages were captured."));
-        warning(job.error);
-      }
-    } catch (error) {
-      if (runEpoch === epoch && !running) serviceWarning("load", t("savedExportLoadFailed", "Could not load the saved export. $1", [error.message]));
-    }
-  }
-  void restoreSavedExport();
+  api?.storage?.onChanged?.addListener((changes, area) => { if (area === "local" && Object.hasOwn(changes, "slackExportJob")) { storageVersion++; watcher.invalidate(); } });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) contextChanged(); void watcher.visibilityChanged(); });
+  window.addEventListener("popstate", contextChanged);
+  window.addEventListener("hashchange", contextChanged);
+  function startContextTimer() { clearInterval(contextTimer); contextTimer = setInterval(contextChanged, 1000); }
+  window.addEventListener("pagehide", () => { stopRun("source_tab_reloaded"); clearInterval(contextTimer); watcher.pause(); rootObserver.disconnect(); observedRoot = null; });
+  window.addEventListener("pageshow", () => { contextChanged(); startContextTimer(); if (!run && !saveBlocked) void watcher.resume(); });
+  globalThis.SlackExportPanel = Object.freeze({ show, minimize, refresh: contextChanged, reattach });
+  updateDelay();
+  reattach();
+  startContextTimer();
+  show({ focus: !autoload });
 })();

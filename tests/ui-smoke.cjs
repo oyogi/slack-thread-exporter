@@ -1,654 +1,478 @@
 'use strict';
 
-// Firefox regression test with invented Slack content. The DOM parser,
-// collector, formatter, and panel are production files; only the WebExtension
-// message transport is mocked. A separate toolbar test covers real injection.
+// Invented Slack messages, production parser/collector/formatting/panel, and a
+// mocked WebExtension transport. Native Firefox entry has a separate test.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { firefox } = require('playwright');
 const { installSlackFixture } = require('./slack-fixture.cjs');
-
 const extension = path.resolve(__dirname, '../extension');
 const artifactRoot = path.resolve(process.env.EXPORTER_SCREENSHOT_DIR || path.join(os.tmpdir(), 'slack-exporter-ui-smoke'));
 let artifacts = artifactRoot;
-let activeLocale = 'en';
-const catalogs = Object.fromEntries(['en', 'pt_BR'].map(locale => [locale, JSON.parse(fs.readFileSync(path.join(extension, '_locales', locale, 'messages.json'), 'utf8'))]));
-function appText(key, substitutions = []) {
-  const entry = catalogs[activeLocale][key] || catalogs.en[key];
-  assert.ok(entry, `Missing test catalog key: ${key}`);
-  return entry.message.replace(/\$(\d+)/g, (match, index) => String(substitutions[Number(index) - 1] ?? match));
-}
-const report = { scenarios: [], controlMeasurements: [] };
+let locale = 'en';
+const catalogs = Object.fromEntries(['en', 'pt_BR'].map(name => [name, JSON.parse(fs.readFileSync(path.join(extension, '_locales', name, 'messages.json'), 'utf8'))]));
+const report = { scenarios: [], measurements: [] };
+function appText(key, values = []) { const item = catalogs[locale][key] || catalogs.en[key]; assert.ok(item, `Missing catalog key: ${key}`); return item.message.replace(/\$(\d+)/g, (match, n) => String(values[Number(n) - 1] ?? match)); }
 
 async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { width: 1440, height: 1000 }, runtimeOptions = {}, ...fixtureOptions } = {}) {
   const page = await browser.newPage({ viewport });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/*', route => {
-    if (route.request().isNavigationRequest()) return route.fulfill({
-      contentType: 'text/html',
-      body: '<!doctype html><html><head><meta charset="utf-8"><title>Synthetic Slack export test</title></head><body></body></html>',
-    });
-    return route.abort();
-  });
+  await page.route('**/*', route => route.request().isNavigationRequest() ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><meta charset="utf-8"><title>Synthetic Slack export test</title></head><body></body></html>' }) : route.abort());
   await page.goto(`https://app.slack.com/client/TEXAMPLE/${channelId}`);
   await page.evaluate(installSlackFixture, { channelId, channelCount: 6, replyCount: 2, ...fixtureOptions });
   await page.evaluate(options => {
-    // Keep the invented page responsive, so overflow measurements expose panel
-    // problems instead of the fixture's fixed desktop Slack columns.
-    const style = document.createElement('style');
-    style.textContent = '.p-message_pane { width: min(600px, 100vw); }';
-    document.head.append(style);
-    const outside = document.createElement('button');
-    outside.id = 'outside-focus-target';
-    outside.textContent = 'Synthetic page focus target';
-    document.body.prepend(outside);
-    outside.focus();
-
-    const original = Element.prototype.attachShadow;
-    // Expose the panel only to test locators; production retains a closed root.
-    Element.prototype.attachShadow = function (options) {
-      return original.call(this, { ...options, mode: 'open' });
-    };
+    const style = document.createElement('style'); style.textContent = '.p-message_pane { width: min(600px, 100vw); }'; document.head.append(style);
+    const outside = document.createElement('button'); outside.id = 'outside-focus-target'; outside.textContent = 'Synthetic page focus target'; document.body.prepend(outside); outside.focus();
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (settings) { return attach.call(this, { ...settings, mode: 'open' }); };
+    window.__SlackExportAutoload = options.autoload === true;
+    window.__SlackExportPageId = 'synthetic-page-1';
+    window.mockOptions = options;
     window.downloadMessages = [];
     window.runtimeMessages = [];
     window.runtimeEvents = [];
     window.extensionMessageListeners = [];
-    window.mockOptions = options;
-    window.mockJob = options.job || null;
-    window.mockRuntime = { nextId: 0, checkpointActive: 0, checkpointMax: 0, checkpointCompleted: [], endInFlight: false, endCompleted: false };
+    window.storageListeners = [];
+    window.preferenceWrites = [];
     window.collectorStarts = [];
-    const wait = ms => new Promise(resolve => setTimeout(resolve, ms || 0));
+    window.progressReports = [];
+    window.mockRuntime = { nextId: 0, checkpointActive: 0, checkpointMax: 0, checkpointCompleted: [], endInFlight: false, endCompleted: false };
+    window.storageData = { slackExportJob: options.job || null, slackExportPreferences: options.preferences || null };
+    Object.defineProperty(window, 'mockJob', { get: () => window.storageData.slackExportJob, set: value => { window.storageData.slackExportJob = value; } });
     const copy = value => value == null ? value : JSON.parse(JSON.stringify(value));
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms || 0));
+    window.publishJob = next => {
+      const previous = window.mockJob;
+      window.mockJob = copy(next);
+      for (const listener of window.storageListeners) listener({ slackExportJob: { oldValue: copy(previous), newValue: copy(next) } }, 'local');
+    };
     window.browser = {
-      i18n: {
-        getUILanguage: () => options.locale === 'pt_BR' ? 'pt-BR' : 'en-US',
-        getMessage: (key, substitutions = []) => {
-          const entry = options.catalog[key] || options.englishCatalog[key];
-          return entry ? entry.message.replace(/\$(\d+)/g, (match, index) => String(substitutions[Number(index) - 1] ?? match)) : '';
+      i18n: { getUILanguage: () => options.locale === 'pt_BR' ? 'pt-BR' : 'en-US', getMessage: (key, values = []) => (options.catalog[key] || options.english[key])?.message.replace(/\$(\d+)/g, (match, n) => String(values[Number(n) - 1] ?? match)) || '' },
+      storage: {
+        local: {
+          get: async key => { if (window.mockOptions.failPreferencesGet) throw new Error('Synthetic preferences read failure.'); if (window.mockOptions.preferencesDelayMs) await wait(window.mockOptions.preferencesDelayMs); return { [key]: copy(window.storageData[key]) }; },
+          set: async values => {
+            if (window.mockOptions.failPreferencesSet) throw new Error('Synthetic preferences write failure.');
+            window.preferenceWrites.push(copy(values));
+            Object.assign(window.storageData, copy(values));
+          },
         },
+        onChanged: { addListener: listener => window.storageListeners.push(listener) },
       },
       runtime: {
+        getURL: () => options.iconURL,
         sendMessage: async message => {
-          window.runtimeMessages.push(copy(message));
-          window.runtimeEvents.push(message.type);
+          window.runtimeMessages.push(copy(message)); window.runtimeEvents.push(message.type);
           const config = window.mockOptions;
           if (message.type === 'SE_GET_JOB') {
             const job = copy(window.mockJob);
             if (config.getJobDelayMs) await wait(config.getJobDelayMs);
-            return { ok: true, job };
+            if (config.getJobError) return { ok: false, error: config.getJobError };
+            return { ok: true, job, retryable: config.retryable === true };
           }
           if (message.type === 'SE_RUN_BEGIN') {
+            if (config.beginDelayMs) await wait(config.beginDelayMs);
             if (config.beginError) return { ok: false, error: config.beginError };
             if (window.mockJob && ['running', 'stopping'].includes(window.mockJob.state)) return { ok: false, error: 'A collection is already running.' };
             const id = `run-${++window.mockRuntime.nextId}`;
             window.mockRuntime.endCompleted = false;
-            window.mockJob = { id, tabId: 42, source: copy(message.source), options: copy(message.options), state: 'running', dataset: null, progress: null, updatedAt: new Date().toISOString() };
+            window.publishJob({ id, tabId: 42, pageId: message.pageId, source: copy(message.source), options: copy(message.options), state: 'running', dataset: null, progress: null, updatedAt: new Date().toISOString() });
             return { ok: true, runId: id };
           }
           if (message.type === 'SE_RUN_CHECKPOINT') {
-            window.mockRuntime.checkpointActive += 1;
+            window.mockRuntime.checkpointActive++;
             window.mockRuntime.checkpointMax = Math.max(window.mockRuntime.checkpointMax, window.mockRuntime.checkpointActive);
             if (config.checkpointDelayMs) await wait(config.checkpointDelayMs);
-            window.mockRuntime.checkpointActive -= 1;
+            window.mockRuntime.checkpointActive--;
             if (config.failCheckpoints) return { ok: false, error: 'Synthetic storage quota failure.' };
             if (window.mockJob?.id !== message.runId) return { ok: false, error: 'Stale collection.' };
-            window.mockJob.dataset = copy(message.dataset);
-            window.mockJob.progress = copy(message.progress);
+            window.publishJob({ ...window.mockJob, dataset: copy(message.dataset), progress: copy(message.progress), updatedAt: new Date().toISOString() });
             window.mockRuntime.checkpointCompleted.push(copy(message));
             return { ok: true };
           }
           if (message.type === 'SE_RUN_END') {
             window.mockRuntime.endInFlight = true;
             if (config.endDelayMs) await wait(config.endDelayMs);
-            window.mockRuntime.endInFlight = false;
-            window.mockRuntime.endCompleted = true;
+            window.mockRuntime.endInFlight = false; window.mockRuntime.endCompleted = true;
             if (config.failEnd) return { ok: false, error: 'Synthetic final-save failure.' };
-            window.mockJob = { ...window.mockJob, state: 'finished', dataset: copy(message.dataset), progress: copy(message.progress), error: message.error || null };
+            window.publishJob({ ...window.mockJob, state: message.dataset?.stop_reason === 'source_tab_reloaded' ? 'interrupted' : 'finished', dataset: copy(message.dataset), progress: copy(message.progress), error: message.error || null, updatedAt: new Date().toISOString() });
             return { ok: true };
           }
-          if (message.type === 'SE_OPEN_MONITOR') {
-            if (config.monitorDelayMs) await wait(config.monitorDelayMs);
-            return config.failMonitor ? { ok: false, error: 'Synthetic tab-open failure.' } : { ok: true };
+          if (message.type === 'SE_STOP') {
+            if (config.stopError) return { ok: false, error: config.stopError };
+            if (window.mockJob?.id !== message.runId) return { ok: false, error: 'Stale collection.' };
+            window.publishJob({ ...window.mockJob, state: 'stopping' });
+            if (config.finishRemoteStop !== false) setTimeout(() => window.publishJob({ ...window.mockJob, state: 'finished', dataset: { ...window.mockJob.dataset, status: 'stopped', stop_reason: 'user_stopped' } }), 250);
+            return { ok: true };
+          }
+          if (message.type === 'SE_CLEAR_JOB') {
+            if (config.clearDelayMs) await wait(config.clearDelayMs);
+            if (config.clearError) return { ok: false, error: config.clearError };
+            if (window.mockJob?.id !== message.runId) return { ok: false, error: 'Stale collection.' };
+            window.publishJob(null); return { ok: true };
           }
           if (message.type === 'SE_DOWNLOAD') {
             if (config.downloadDelayMs) await wait(config.downloadDelayMs);
-            window.downloadMessages.push(copy(message));
-            return { ok: true, download_id: window.downloadMessages.length };
+            if (config.downloadError) return { ok: false, error: config.downloadError };
+            window.downloadMessages.push(copy(message)); return { ok: true, id: window.downloadMessages.length };
           }
-          return { ok: false, error: `Unexpected test message: ${message.type}` };
+          throw new Error(`Unexpected extension message: ${message.type}`);
         },
-        onMessage: { addListener: fn => window.extensionMessageListeners.push(fn) },
+        onMessage: { addListener: listener => window.extensionMessageListeners.push(listener) },
       },
     };
-  }, { ...runtimeOptions, locale: activeLocale, catalog: catalogs[activeLocale], englishCatalog: catalogs.en });
-  for (const file of ['i18n.js', 'dom.js', 'export.js', 'collector.js', 'checkpoints.js', 'panel.js']) {
+  }, { ...runtimeOptions, locale, catalog: catalogs[locale], english: catalogs.en, iconURL: `data:image/png;base64,${fs.readFileSync(path.join(extension, 'icons/icon-32.png')).toString('base64')}` });
+  for (const file of ['i18n.js', 'dom.js', 'export.js', 'collector.js', 'checkpoints.js', 'jobs.js', 'panel.js']) {
     if (file === 'panel.js') await page.evaluate(() => {
-      // Observe ordering without replacing the production collection behavior.
       const start = window.SlackExportCollector.prototype.start;
       const report = window.SlackExportCollector.prototype.report;
-      window.progressReports = [];
-      window.SlackExportCollector.prototype.report = function (...args) {
-        window.progressReports.push({ phase: args[0], detail: args[1] });
-        return report.apply(this, args);
-      };
-      window.SlackExportCollector.prototype.start = function (options) {
-        window.collectorStarts.push({ ...options });
-        window.runtimeEvents.push('collector-start');
-        window.activeCollector = this;
-        return start.call(this, options);
-      };
+      window.SlackExportCollector.prototype.report = function (...args) { window.progressReports.push({ phase: args[0], detail: args[1] }); return report.apply(this, args); };
+      window.SlackExportCollector.prototype.start = function (options) { window.collectorStarts.push({ ...options }); window.runtimeEvents.push('collector-start'); window.activeCollector = this; return start.call(this, options); };
     });
     await page.addScriptTag({ path: path.join(extension, file) });
   }
-  const panel = page.locator('#slack-thread-exporter-panel');
-  assert.equal(await panel.count(), 1, 'exactly one exporter should be injected');
-  return { page, panel, errors };
+  return { page, panel: page.locator('#slack-thread-exporter-panel'), errors };
 }
 
-async function activeControl(page) {
-  return page.evaluate(() => {
-    const root = document.querySelector('#slack-thread-exporter-panel').shadowRoot;
-    const focused = root.activeElement;
-    return focused ? focused.id || focused.tagName.toLowerCase() : document.activeElement?.id || document.activeElement?.tagName.toLowerCase();
-  });
-}
-
-async function assertFocus(page, expected, reason) {
-  assert.equal(await activeControl(page), expected, reason);
-}
-
-async function showFromToolbar(page) {
-  await page.evaluate(async () => {
-    for (const listener of window.extensionMessageListeners) await listener({ type: 'SE_SHOW' });
-  });
-}
-
-async function sendToPanel(page, message) {
-  return page.evaluate(async data => {
-    for (const listener of window.extensionMessageListeners) {
-      const response = listener(data);
-      if (response !== undefined) return await response;
-    }
-    return null;
-  }, message);
-}
-
+async function activeControl(page) { return page.evaluate(() => { const root = document.querySelector('#slack-thread-exporter-panel').shadowRoot; const active = root.activeElement || document.activeElement; return active?.id || active?.tagName.toLowerCase(); }); }
+async function assertFocus(page, expected, reason) { assert.equal(await activeControl(page), expected, reason); }
+async function send(page, message) { return page.evaluate(async data => { for (const listener of window.extensionMessageListeners) { const answer = listener(data); if (answer !== undefined) return await answer; } return null; }, message); }
+async function show(page, takeFocus = true) { await send(page, { type: 'SE_SHOW', focus: takeFocus }); }
+async function setFastDelay(panel) { const details = panel.locator('#loading-options'); if (!(await details.evaluate(node => node.open))) await details.locator('summary').click(); await panel.locator('#delay').focus(); await panel.locator('#delay').press('Home'); assert.equal(await panel.locator('#delay').inputValue(), '300'); }
+async function waitFinished(page) { await page.waitForFunction(() => { const root = document.querySelector('#slack-thread-exporter-panel').shadowRoot; return window.activeCollector && !window.activeCollector.running && window.mockRuntime.endCompleted && !root.querySelector('#form').hidden; }, undefined, { timeout: 30000 }); }
+async function waitStatus(page, text) { await page.waitForFunction(value => document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#status').textContent === value, text, { timeout: 10000 }); }
+async function download(page, panel) { const count = await page.evaluate(() => window.downloadMessages.length); await panel.locator('#json').click(); await page.waitForFunction(before => window.downloadMessages.length > before, count); return JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text)); }
+async function start(panel, count = 1) { await panel.locator('#count').fill(String(count)); await setFastDelay(panel); await panel.locator('#start').click(); }
 async function checkTargets(page, scenario) {
-  const measurements = await page.evaluate(() => {
-    const root = document.querySelector('#slack-thread-exporter-panel').shadowRoot;
-    return [...root.querySelectorAll('button, input, select, summary')].filter(element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden').map(element => {
-      const rect = element.getBoundingClientRect();
-      const explicitLabel = root.querySelector(`label[for="${element.id}"]`);
-      return {
-        control: element.id || element.tagName.toLowerCase(),
-        width: rect.width,
-        height: rect.height,
-        name: element.getAttribute('aria-label') || explicitLabel?.textContent.trim() || element.textContent.trim(),
-      };
-    });
-  });
-  for (const item of measurements) {
-    assert.ok(item.width >= 44 && item.height >= 44, `${scenario}: ${item.control} target is ${item.width}×${item.height}px; expected at least 44×44`);
-    assert.ok(item.name, `${scenario}: ${item.control} needs an accessible label`);
-  }
-  report.controlMeasurements.push({ scenario, measurements });
-}
-
-async function setFastDelay(panel) {
-  const details = panel.locator('details');
-  if (!(await details.evaluate(element => element.open))) await details.locator('summary').click();
-  await panel.locator('#delay').fill('300');
-}
-
-async function collectAndDownload(panel, page, count = 1, keepPageFocus = false) {
-  await panel.locator('#count').fill(String(count));
-  await setFastDelay(panel);
-  await panel.locator('#start').click();
-  if (keepPageFocus) await page.locator('#outside-focus-target').focus();
-  await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 30000 });
-  if (keepPageFocus) await assertFocus(page, 'outside-focus-target', 'finishing must not steal focus after the user returns to Slack');
-  await panel.locator('#json').click();
-  return JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text));
+  const measurements = await page.evaluate(() => { const root = document.querySelector('#slack-thread-exporter-panel').shadowRoot; return [...root.querySelectorAll('button,input,summary')].filter(node => node.getClientRects().length).map(node => { const rect = node.getBoundingClientRect(); const label = root.querySelector(`label[for="${node.id}"]`); return { id: node.id || node.tagName.toLowerCase(), width: rect.width, height: rect.height, name: node.getAttribute('aria-label') || label?.textContent.trim() || node.textContent.trim() }; }); });
+  for (const control of measurements) { assert.ok(control.width >= 44 && control.height >= 44, `${scenario}: ${control.id} target is ${control.width}×${control.height}`); assert.ok(control.name, `${control.id} needs a label`); }
+  report.measurements.push({ scenario, measurements });
 }
 
 async function keyboardAndCollection(browser) {
-  const { page, panel, errors } = await createPage(browser, { runtimeOptions: { monitorDelayMs: 600, downloadDelayMs: 300 } });
+  const { page, panel, errors } = await createPage(browser, { runtimeOptions: { downloadDelayMs: 300, clearDelayMs: 300 } });
   try {
-    assert.match(await panel.locator('#source').innerText(), /fixture-questions/);
     assert.equal(await panel.locator('#count').inputValue(), '10');
-    assert.equal(await panel.locator('#position').inputValue(), 'latest');
-    assert.equal(await panel.locator('[data-count]').count(), 0, 'count presets should be removed');
-    assert.equal(await panel.locator('#mode').isVisible(), false, 'known question channel should use automatic layout');
-    assert.equal(await panel.locator('#status').getAttribute('role'), 'status');
-    assert.equal(await panel.locator('[aria-live="polite"]').count(), 1, 'status updates should have one polite live region');
+    assert.equal(await panel.locator('#delay').inputValue(), '500');
+    assert.equal(await panel.locator('#position-latest').isChecked(), true);
+    assert.equal(await panel.locator('#mode-field').isVisible(), false);
     assert.equal(await panel.locator('#mode-note').innerText(), appText('modeQuestions'));
-    assert.equal(await panel.locator('#title').innerText(), appText('appTitle'));
-    assert.equal(await panel.locator('#start').innerText(), appText('collect'));
+    assert.equal(await panel.locator('#monitor').count(), 0);
     assert.equal(await panel.locator('#markdown').count(), 0);
-    const edge = await panel.locator('.panel').evaluate(element => { const box = element.getBoundingClientRect(); return { top: box.top, right: box.right, width: box.width, viewport: innerWidth, corner: getComputedStyle(element).borderTopRightRadius }; });
-    assert.equal(edge.top, 0);
-    assert.equal(edge.right, edge.viewport);
-    assert.equal(edge.width, 336);
-    assert.equal(edge.corner, '0px');
-    await assertFocus(page, 'count', 'opening should focus the first setting');
+    assert.equal(await panel.locator('[aria-live="polite"]').count(), 1);
+    const edge = await panel.locator('.panel').evaluate(node => { const rect = node.getBoundingClientRect(); return { top: rect.top, right: rect.right, width: rect.width, viewport: innerWidth }; });
+    assert.deepEqual(edge, { top: 0, right: 1440, width: 336, viewport: 1440 });
+    await assertFocus(page, 'count');
     await checkTargets(page, 'initial');
     await page.screenshot({ path: path.join(artifacts, 'panel-initial.png') });
-
-    await page.keyboard.press('Tab');
-    await assertFocus(page, 'position', 'Tab should reach the start-position setting');
-    await page.keyboard.press('Tab');
-    await assertFocus(page, 'summary', 'the hidden automatic-mode selector must not enter the tab order');
-    await page.keyboard.press('Enter');
-    await page.keyboard.press('Tab');
-    await assertFocus(page, 'delay', 'keyboard users can reveal and edit loading delay');
-    await panel.locator('#delay').fill('300');
-    await page.keyboard.press('Tab');
-    await assertFocus(page, 'start', 'Tab should reach the primary action');
-    const outline = await panel.locator('#start').evaluate(element => ({ style: getComputedStyle(element).outlineStyle, width: parseFloat(getComputedStyle(element).outlineWidth) }));
-    assert.ok(outline.style !== 'none' && outline.width >= 2, 'keyboard focus should have a visible outline');
-    await page.keyboard.press('Escape');
-    assert.equal(await panel.locator('.panel').isVisible(), false);
+    await page.keyboard.press('Tab'); await assertFocus(page, 'position-latest');
+    await page.keyboard.press('ArrowRight'); assert.equal(await panel.locator('#position-current').isChecked(), true);
+    assert.equal(await panel.locator('#position-segments').evaluate(node => node.style.getPropertyValue('--index')), '1');
+    await page.keyboard.press('ArrowLeft'); assert.equal(await panel.locator('#position-latest').isChecked(), true);
+    await page.keyboard.press('Tab'); await assertFocus(page, 'summary');
+    await page.keyboard.press('Enter'); await page.keyboard.press('Tab'); await assertFocus(page, 'delay');
+    await page.keyboard.press('ArrowRight'); assert.equal(await panel.locator('#delay').inputValue(), '600');
+    assert.equal(await panel.locator('#delay-value').innerText(), appText('delayValue', [600]));
+    await page.keyboard.press('ArrowLeft'); assert.equal(await panel.locator('#delay').inputValue(), '500');
+    await page.keyboard.press('Home'); await page.keyboard.press('Tab'); await assertFocus(page, 'start');
+    await page.keyboard.press('Escape'); await assertFocus(page, 'outside-focus-target');
     assert.equal(await panel.locator('#reopen').isVisible(), true);
-    await assertFocus(page, 'outside-focus-target', 'minimizing should restore prior page focus');
-    await checkTargets(page, 'minimized');
-    await panel.locator('#reopen').focus();
-    await page.keyboard.press('Enter');
-    await assertFocus(page, 'start', 'reopening should restore the last usable panel control');
-
-    await page.locator('#outside-focus-target').focus();
-    await page.keyboard.press('Escape');
-    assert.equal(await panel.locator('.panel').isVisible(), true, 'Escape outside the exporter must leave it open');
-    await panel.locator('#count').fill('2');
-    await panel.locator('#start').focus();
-    await page.keyboard.press('Enter');
-    assert.equal(await panel.locator('#stop').isVisible(), true);
-    assert.equal(await panel.locator('#count').isDisabled(), true);
-    assert.equal(await panel.locator('#position').isVisible(), false, 'running state should keep configuration out of the way');
-    await assertFocus(page, 'stop', 'starting with keyboard should focus Stop');
-    assert.equal(await panel.locator('#monitor').getAttribute('aria-busy'), 'true');
-    assert.equal(await panel.locator('#monitor').innerText(), appText('openingProgress'));
-    await panel.locator('#monitor').evaluate(button => { button.click(); button.click(); });
-    assert.equal(await page.evaluate(() => window.runtimeMessages.filter(message => message.type === 'SE_OPEN_MONITOR').length), 1, 'opening feedback must also prevent duplicate requests');
-    await checkTargets(page, 'collecting');
-    await page.screenshot({ path: path.join(artifacts, 'panel-collecting.png') });
-    await page.keyboard.press('Escape');
-    await assertFocus(page, 'reopen', 'minimize should restore the button that reopened the panel');
-    await page.waitForFunction(() => window.fixture.opened.length > 0, undefined, { timeout: 15000 });
-    await showFromToolbar(page);
+    await panel.locator('#reopen').focus(); await page.keyboard.press('Enter'); await assertFocus(page, 'start');
+    await page.locator('#outside-focus-target').focus(); await page.keyboard.press('Escape');
     assert.equal(await panel.locator('.panel').isVisible(), true);
-    await assertFocus(page, 'stop', 'toolbar reopen while running should restore Stop');
-    await page.waitForFunction(() => {
-      const root = document.querySelector('#slack-thread-exporter-panel').shadowRoot;
-      const latest = window.progressReports.at(-1);
-      return latest && ['opening', 'replies', 'scrolling'].includes(latest.phase) && !root.querySelector('#detail').hidden && root.querySelector('#detail').textContent === latest.detail;
-    }, undefined, { timeout: 10000 });
-    assert.equal(await panel.locator('#detail').getAttribute('aria-live'), null, 'phase detail must not introduce noisy live announcements');
-    await page.screenshot({ path: path.join(artifacts, 'panel-detail.png') });
-    await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 30000 });
-    assert.equal(await panel.locator('#summary').innerText(), appText('threadSummary', [2, 2, 4]));
+    await panel.locator('#count').fill('2'); await panel.locator('#start').focus(); await page.keyboard.press('Enter');
+    await assertFocus(page, 'stop'); assert.equal(await panel.locator('#form').isVisible(), false);
+    await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 15000 });
+    assert.equal(await panel.locator('#stop').isVisible(), true, 'partial download appears while the collector is active');
+    assert.equal(await panel.locator('#json').innerText(), appText('downloadPartialExport'));
+    await page.screenshot({ path: path.join(artifacts, 'panel-collecting.png') });
+    const partial = await download(page, panel);
+    assert.equal(partial.status, 'partial'); assert.equal(partial.stop_reason, 'in_progress');
+    assert.ok(partial.warnings.includes(appText('activeSnapshotWarning')));
+    assert.ok(partial.threads.length >= 1);
+    await page.locator('#outside-focus-target').focus();
+    await waitFinished(page);
+    await assertFocus(page, 'outside-focus-target', 'completion must not steal focus after returning to Slack');
     assert.equal(await panel.locator('#status').innerText(), appText('panelReady'));
-    assert.equal(await panel.locator('#detail').isVisible(), false, 'a finished export must not keep stale loading detail');
-    assert.equal(await panel.locator('#warning').isVisible(), false);
-    assert.equal(await panel.locator('#count').isDisabled(), false);
-    await assertFocus(page, 'json', 'completion should move focused Stop to the first download');
-    await checkTargets(page, 'complete');
+    assert.equal(await panel.locator('#detail').isVisible(), false);
+    assert.equal(await panel.locator('#summary').innerText(), appText('threadSummary', [2, 2, 4]));
     await page.screenshot({ path: path.join(artifacts, 'panel-complete.png') });
-
-    await panel.locator('#json').focus();
-    await page.keyboard.press('Enter');
+    await panel.locator('#json').focus(); await page.keyboard.press('Enter');
     assert.equal(await panel.locator('#json').getAttribute('aria-busy'), 'true');
     assert.equal(await panel.locator('#json').innerText(), appText('requestingDownload'));
-    assert.equal(await panel.locator('#status').innerText(), appText('requestingDownload'));
-    await panel.locator('#json').evaluate(button => { button.click(); button.click(); });
-    await page.waitForFunction(() => window.downloadMessages.length === 1);
-    assert.equal(await page.evaluate(() => window.runtimeMessages.filter(message => message.type === 'SE_DOWNLOAD').length), 1, 'busy downloads must ignore duplicate activation');
-    assert.equal(await panel.locator('#json').getAttribute('aria-busy'), null);
-    assert.equal(await panel.locator('#json').innerText(), appText('downloadExport'));
-    await assertFocus(page, 'json', 'download feedback must keep keyboard focus');
-    await page.evaluate(() => { window.mockOptions.downloadDelayMs = 0; });
-    const downloads = await page.evaluate(() => window.downloadMessages);
-    assert.equal(downloads.length, 1);
-    assert.equal(downloads[0].type, 'SE_DOWNLOAD');
-    assert.equal(downloads[0].mime, 'application/json');
-    assert.match(downloads[0].filename, /\.json$/);
-    const data = JSON.parse(downloads[0].text);
-    assert.equal(data.selection.requested_count, 2);
-    assert.equal(data.selection.mode, 'auto');
-    assert.equal(data.counts.captured_threads, 2);
-    assert.equal(data.counts.captured_replies, 4);
-    assert.equal(data.export_mode, 'questions');
-    assert.match(data.threads[0].question.text, /Structured question/);
-    assert.match(data.threads[0].answers[0].text, /Answer 1/);
-    assert.equal(await panel.locator('#status').innerText(), appText('downloadRequested'));
+    await panel.locator('#json').evaluate(node => { node.click(); node.click(); });
+    await page.waitForFunction(() => window.downloadMessages.length === 2);
+    assert.equal(await page.evaluate(() => window.runtimeMessages.filter(item => item.type === 'SE_DOWNLOAD').length), 2);
+    await assertFocus(page, 'json');
+    const final = JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text));
+    assert.equal(final.status, 'complete'); assert.equal(final.counts.captured_threads, 2); assert.equal(final.counts.captured_replies, 4);
+    assert.equal(final.export_mode, 'questions'); assert.match(final.threads[0].question.text, /Structured question/);
+    assert.equal(final.threads[0].answers.length, 1);
+    assert.equal(await page.evaluate(() => window.runtimeMessages.find(item => item.type === 'SE_RUN_BEGIN').pageId), 'synthetic-page-1');
+    assert.equal(await page.evaluate(() => window.runtimeMessages.some(item => /MONITOR|FOCUS_SOURCE/.test(item.type))), false);
+    await panel.locator('#clear').focus(); await page.keyboard.press('Enter');
+    assert.equal(await panel.locator('#clear').getAttribute('aria-busy'), 'true');
+    await panel.locator('#clear').evaluate(node => node.click());
+    await page.waitForFunction(() => window.mockJob === null);
+    await waitStatus(page, appText('savedExportCleared'));
+    assert.equal(await panel.locator('#downloads').isVisible(), false);
+    await assertFocus(page, 'count', 'clearing a focused action should return to the first setting');
+    assert.equal(await page.evaluate(() => window.runtimeMessages.filter(item => item.type === 'SE_CLEAR_JOB').length), 1);
+    await checkTargets(page, 'cleared');
+    assert.deepEqual(errors, []);
+    report.scenarios.push('Native radio/slider keyboard behavior; local partial and final JSON; immediate busy feedback; Clear; focus safety; no monitor requests');
+  } finally { await page.close(); }
+}
 
+async function modesAndPreferences(browser) {
+  const review = await createPage(browser, { channelId: 'C0C4AKT9ZDK', channelCount: 2, replyCount: 1 });
+  try {
+    assert.equal(await review.panel.locator('#mode-field').isVisible(), false);
+    assert.equal(await review.panel.locator('#mode-note').innerText(), appText('modeReviews'));
+    await start(review.panel); await waitFinished(review.page); const result = await download(review.page, review.panel);
+    assert.equal(result.export_mode, 'reviews'); assert.equal(result.selection.mode, 'auto'); assert.equal(result.threads[0].review_feedback.length, 1);
+    assert.deepEqual(review.errors, []);
+  } finally { await review.page.close(); }
+  const unknown = await createPage(browser, { channelId: 'CUNKNOWN123', channelCount: 2, runtimeOptions: { preferences: { count: 7, position: 'current', mode: 'threads', delayMs: 700, minimized: false, injected: '<script>bad</script>' } } });
+  let saved;
+  try {
+    assert.equal(await unknown.panel.locator('#count').inputValue(), '7');
+    assert.equal(await unknown.panel.locator('#position-current').isChecked(), true);
+    assert.equal(await unknown.panel.locator('#delay').inputValue(), '700');
+    await unknown.panel.locator('#mode-threads').focus(); await unknown.page.keyboard.press('ArrowRight');
+    assert.equal(await unknown.panel.locator('#mode-questions').isChecked(), true);
+    await start(unknown.panel); await waitFinished(unknown.page); const data = await download(unknown.page, unknown.panel);
+    assert.equal(data.selection.mode, 'questions'); assert.equal(data.selection.position, 'current'); assert.equal(data.export_mode, 'questions');
+    await unknown.panel.locator('#minimize').click();
+    await unknown.page.waitForFunction(() => window.storageData.slackExportPreferences?.minimized === true);
+    saved = await unknown.page.evaluate(() => window.storageData.slackExportPreferences);
+    assert.deepEqual(Object.keys(saved).sort(), ['count', 'delayMs', 'minimized', 'mode', 'position']);
+    assert.equal(saved.delayMs, 300); assert.equal(saved.position, 'current'); assert.equal(saved.mode, 'questions');
+    assert.deepEqual(unknown.errors, []);
+  } finally { await unknown.page.close(); }
+  const restored = await createPage(browser, { channelId: 'CUNKNOWN123', runtimeOptions: { preferences: saved, autoload: true } });
+  try {
+    await assertFocus(restored.page, 'outside-focus-target');
+    assert.equal(await restored.panel.locator('#reopen').isVisible(), true);
+    await show(restored.page);
+    assert.equal(await restored.panel.locator('#count').inputValue(), '1');
+    assert.equal(await restored.panel.locator('#mode-questions').isChecked(), true);
+    await checkTargets(restored.page, 'restored-preferences');
+    assert.deepEqual(restored.errors, []);
+  } finally { await restored.page.close(); }
+  const invalid = await createPage(browser, { runtimeOptions: { preferences: { count: 50000, position: 'bad', mode: 'bad', delayMs: 550, minimized: 'yes' }, autoload: true } });
+  try { assert.equal(await invalid.panel.locator('#count').inputValue(), '10'); assert.equal(await invalid.panel.locator('#delay').inputValue(), '500'); assert.equal(await invalid.panel.locator('#position-latest').isChecked(), true); await assertFocus(invalid.page, 'outside-focus-target'); }
+  finally { await invalid.page.close(); }
+  report.scenarios.push('Automatic review structure, unknown-channel segmented fallback, validated local settings and minimized-state restoration');
+}
+
+async function reattachAndNavigation(browser) {
+  const { page, panel, errors } = await createPage(browser, { runtimeOptions: { autoload: true } });
+  try {
+    await assertFocus(page, 'outside-focus-target', 'automatic injection must not steal Slack focus');
+    await show(page); await panel.locator('#minimize').click();
+    await page.locator('#outside-focus-target').focus();
+    await page.evaluate(() => { document.querySelector('#slack-thread-exporter-panel').remove(); window.fixture.setChannel('C0C4AKT9ZDK'); });
+    await page.waitForFunction(() => document.querySelector('#slack-thread-exporter-panel')?.isConnected);
+    await send(page, { type: 'SE_CONTEXT_CHANGED' });
+    assert.equal(await panel.locator('#reopen').isVisible(), true);
+    assert.equal(await panel.locator('#mode-note').textContent(), appText('modeReviews'));
+    assert.match(await panel.locator('#source').textContent(), /different-channel/);
+    await assertFocus(page, 'outside-focus-target');
+    await show(page, false); assert.equal(await panel.locator('#reopen').isVisible(), true);
     await page.addScriptTag({ path: path.join(extension, 'panel.js') });
     assert.equal(await page.locator('#slack-thread-exporter-panel').count(), 1);
     assert.equal(await page.evaluate(() => window.extensionMessageListeners.length), 1);
-
-    // Begin a new run, then stop after at least one parent was captured. Old
-    // downloads must reset and the stopped run must remain exportable.
-    await panel.locator('#count').fill('5');
-    await panel.locator('#start').click();
-    assert.equal(await panel.locator('#downloads').isVisible(), false);
-    await page.waitForFunction(() => {
-      const root = document.querySelector('#slack-thread-exporter-panel').shadowRoot;
-      return root.querySelector('#progress').value === 1 && root.querySelector('#progress').max === 5;
-    }, undefined, { timeout: 15000 });
-    await panel.locator('#stop').focus();
-    await page.keyboard.press('Space');
-    await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 5000 });
-    assert.equal(await panel.locator('#status').innerText(), appText('stoppedReady'));
-    await panel.locator('#json').click();
-    const stopped = JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text));
-    assert.equal(stopped.status, 'stopped');
-    assert.equal(stopped.selection.requested_count, 5);
-    assert.ok(stopped.threads.length >= 1 && stopped.threads.length < 5);
-    await checkTargets(page, 'stopped');
+    await show(page); assert.equal(await panel.locator('.panel').isVisible(), true);
+    await assertFocus(page, 'count');
     assert.deepEqual(errors, []);
-    report.scenarios.push('Known question channel: keyboard and Escape, phase detail without noisy announcements, immediate busy feedback, duplicate-action prevention, complete exports, and Stop retention');
   } finally { await page.close(); }
-}
-
-async function channelModes(browser) {
-  const review = await createPage(browser, { channelId: 'C0C4AKT9ZDK', channelCount: 2, replyCount: 1 });
+  const collecting = await createPage(browser);
   try {
-    assert.equal(await review.panel.locator('#mode').isVisible(), false);
-    assert.equal(await review.panel.locator('#mode-note').innerText(), appText('modeReviews'));
-    const data = await collectAndDownload(review.panel, review.page, 1, true);
-    assert.equal(data.selection.mode, 'auto');
-    assert.equal(data.export_mode, 'reviews');
-    assert.ok(data.threads[0].task.text);
-    assert.equal(data.threads[0].review_feedback.length, 1);
-    assert.deepEqual(review.errors, []);
-    report.scenarios.push('Known review channel selects the review structure automatically');
-  } finally { await review.page.close(); }
+    await start(collecting.panel, 5);
+    await collecting.panel.locator('#downloads').waitFor({ state: 'visible', timeout: 15000 });
+    await collecting.page.locator('#outside-focus-target').focus();
+    await collecting.page.evaluate(() => window.fixture.setChannel('COTHER123'));
+    await send(collecting.page, { type: 'SE_CONTEXT_CHANGED' });
+    await waitFinished(collecting.page);
+    await assertFocus(collecting.page, 'outside-focus-target');
+    const data = await download(collecting.page, collecting.panel);
+    assert.equal(data.status, 'partial'); assert.equal(data.stop_reason, 'channel_changed'); assert.equal(data.source.channel_id, 'C0ATDK81Z9N');
+    assert.ok(data.threads.every(thread => thread.parent.channel_id === 'C0ATDK81Z9N'));
+    assert.equal(await collecting.panel.locator('#mode-field').isVisible(), true);
+    assert.deepEqual(collecting.errors, []);
+  } finally { await collecting.page.close(); }
+  report.scenarios.push('Autoload/context refresh/duplicate injection reattach without focus or unminimizing; changing channel stops with unmixed partial data');
+}
 
-  const unknown = await createPage(browser, { channelId: 'CUNKNOWN123', channelCount: 2, replyCount: 2 });
+async function persistenceAndLifecycle(browser) {
+  const { page, panel, errors } = await createPage(browser, { runtimeOptions: { checkpointDelayMs: 200, endDelayMs: 500 } });
   try {
-    assert.equal(await unknown.panel.locator('#mode').isVisible(), true);
-    assert.equal(await unknown.panel.locator('#mode').inputValue(), 'threads');
-    await unknown.panel.locator('#mode').selectOption('questions');
-    const data = await collectAndDownload(unknown.panel, unknown.page);
-    assert.equal(data.selection.mode, 'questions');
-    assert.equal(data.export_mode, 'questions');
-    assert.equal(data.threads[0].answers.length, 1);
-    await checkTargets(unknown.page, 'unknown-channel');
-    assert.deepEqual(unknown.errors, []);
-    report.scenarios.push('Unknown channel shows a plain-thread default and a working structure fallback');
-  } finally { await unknown.page.close(); }
-}
-
-function luminance(color) {
-  const channels = color.match(/[\d.]+/g).slice(0, 3).map(Number).map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-  return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
-}
-
-function contrast(a, b) {
-  const left = luminance(a), right = luminance(b);
-  return (Math.max(left, right) + 0.05) / (Math.min(left, right) + 0.05);
-}
-
-async function smallViewports(browser) {
-  const { page, panel, errors } = await createPage(browser, { viewport: { width: 320, height: 640 }, channelId: 'CUNKNOWN123', channelCount: 2 });
-  try {
-    await setFastDelay(panel);
-    for (const scheme of ['light', 'dark']) {
-      await page.emulateMedia({ colorScheme: scheme, reducedMotion: scheme === 'dark' ? 'reduce' : 'no-preference' });
-      const colors = await panel.locator('.panel').evaluate(element => {
-        const root = element.getRootNode();
-        return { background: getComputedStyle(element).backgroundColor, text: getComputedStyle(root.querySelector('h1')).color, muted: getComputedStyle(root.querySelector('#count-note')).color, transition: getComputedStyle(root.querySelector('#start')).transitionDuration };
-      });
-      assert.ok(contrast(colors.background, colors.text) >= 4.5, `${scheme}: text must retain readable contrast`);
-      assert.ok(contrast(colors.background, colors.muted) >= 4.5, `${scheme}: small hints must retain readable contrast`);
-      assert.ok(scheme === 'dark' ? luminance(colors.background) < 0.1 : luminance(colors.background) > 0.9, `${scheme}: browser theme preference should change the actual surface`);
-      if (scheme === 'dark') assert.ok(colors.transition.split(',').every(value => parseFloat(value) === 0), 'reduced motion must disable control transitions');
-      for (const height of [640, 400]) {
-      await page.setViewportSize({ width: 320, height });
-      for (const selector of ['#count', '#position', '#mode', '#delay', '#start']) {
-        await panel.locator(selector).focus();
-        const layout = await panel.locator(selector).evaluate(element => {
-          const root = element.getRootNode();
-          const panel = root.querySelector('.panel');
-          const box = panel.getBoundingClientRect();
-          const focused = element.getBoundingClientRect();
-          return {
-            panel: { left: box.left, right: box.right, top: box.top, bottom: box.bottom },
-            focused: { left: focused.left, right: focused.right, top: focused.top, bottom: focused.bottom },
-            panelOverflow: panel.scrollWidth - panel.clientWidth,
-            contentOverflow: root.querySelector('main').scrollWidth - root.querySelector('main').clientWidth,
-            pageOverflow: document.documentElement.scrollWidth - innerWidth,
-          };
-        });
-        assert.ok(layout.panel.left >= -1 && layout.panel.right <= 321, `${height}px view: panel must fit horizontally`);
-        assert.ok(layout.panel.top >= -1 && layout.panel.bottom <= height + 1, `${height}px view: panel must fit vertically`);
-        assert.ok(layout.focused.left >= -1 && layout.focused.right <= 321, `${selector}: focused control must fit horizontally`);
-        assert.ok(layout.focused.top >= -1 && layout.focused.bottom <= height + 1, `${selector}: focused control must scroll into view`);
-        assert.ok(layout.panelOverflow <= 1, `${height}px view: panel must not scroll horizontally (${layout.panelOverflow}px overflow)`);
-        assert.ok(layout.contentOverflow <= 1, `${height}px view: scrollable content must not overflow horizontally`);
-        assert.ok(layout.pageOverflow <= 1, `${height}px view: exporter must not add document overflow (${layout.pageOverflow}px overflow)`);
-      }
-      await checkTargets(page, `${scheme}-320×${height}`);
-      await page.screenshot({ path: path.join(artifacts, `panel-${scheme}-320x${height}.png`) });
-      }
-    }
-    assert.deepEqual(errors, []);
-    report.scenarios.push('Light/dark and reduced motion at 320×640 and 320×400: readable contrast, focused controls reachable, 44px targets, no horizontal overflow');
-  } finally { await page.close(); }
-}
-
-async function persistenceAndRemoteStop(browser) {
-  const { page, panel, errors } = await createPage(browser, { runtimeOptions: { checkpointDelayMs: 200, endDelayMs: 400, monitorDelayMs: 350 } });
-  try {
-    await panel.locator('#position').selectOption('current');
-    await panel.locator('#count').fill('2');
-    await setFastDelay(panel);
-    await panel.locator('#start').click();
+    await panel.locator('#position-current').check(); await start(panel, 2);
     await page.waitForFunction(() => window.mockRuntime.checkpointActive === 1, undefined, { timeout: 15000 });
-    await page.evaluate(() => {
-      // Real collector snapshots, emitted quickly enough to exercise coalescing.
-      for (let index = 0; index < 25; index++) window.activeCollector.report('replies', 'Collecting messages and replies…', { queue_probe: index });
-    });
-    // Later real progress may supersede the probe before a throttled save.
-    await page.waitForFunction(() => window.mockRuntime.checkpointCompleted.length > 0, undefined, { timeout: 5000 });
-    const trace = await page.evaluate(() => ({ events: window.runtimeEvents, starts: window.collectorStarts, max: window.mockRuntime.checkpointMax, probeCount: window.runtimeMessages.filter(message => message.progress?.queue_probe != null).length }));
-    assert.ok(trace.events.indexOf('SE_RUN_BEGIN') < trace.events.indexOf('collector-start'));
-    assert.ok(trace.events.indexOf('collector-start') < trace.events.indexOf('SE_OPEN_MONITOR'), 'collector must start before the monitor tab opens');
-    assert.equal(trace.starts[0].position, 'current', 'the source tab preserves current-position selection');
-    assert.equal(trace.max, 1, 'only one checkpoint may be in flight');
-    assert.ok(trace.probeCount < 25, 'bursts of progress must coalesce instead of enqueueing every snapshot');
+    await page.evaluate(() => { for (let index = 0; index < 25; index++) window.activeCollector.report('replies', 'Synthetic progress', { queue_probe: index }); });
     await page.waitForFunction(() => window.mockRuntime.endInFlight, undefined, { timeout: 30000 });
     const id = await page.evaluate(() => window.mockJob.id);
-    assert.equal(await page.evaluate(() => window.activeCollector.running), false);
-    assert.deepEqual(await sendToPanel(page, { type: 'SE_RUN_STATUS', runId: id }), { ok: true, runId: id, running: true }, 'the panel remains alive while saving the final result');
-    await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 5000 });
-    assert.deepEqual(await sendToPanel(page, { type: 'SE_RUN_STATUS', runId: id }), { ok: true, runId: id, running: false });
-    const messages = await page.evaluate(() => window.runtimeMessages);
-    const ending = messages.findIndex(message => message.type === 'SE_RUN_END');
-    assert.ok(ending > 0);
-    assert.ok(messages.slice(ending + 1).every(message => message.type !== 'SE_RUN_CHECKPOINT'), 'no checkpoint may overtake END');
-    assert.equal(messages[ending].dataset.threads.length, 2);
-    assert.equal(messages[ending].dataset.threads.reduce((sum, thread) => sum + thread.replies.length, 0), 4, 'END must carry the final replies even when intermediate snapshots coalesce');
-    assert.equal(messages[ending].dataset.status, 'complete');
-    assert.equal(await panel.locator('#monitor').isVisible(), true);
-
-    await panel.locator('#count').fill('5');
-    await panel.locator('#start').click();
-    await page.waitForFunction(() => { const progress = document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#progress'); return progress.value === 1 && progress.max === 5; }, undefined, { timeout: 15000 });
-    const nextId = await page.evaluate(() => window.mockJob.id);
-    assert.equal((await sendToPanel(page, { type: 'SE_STOP_RUN', runId: id })).ok, false, 'a stale run ID cannot stop the current collection');
-    assert.equal((await sendToPanel(page, { type: 'SE_RUN_STATUS', runId: nextId })).running, true);
-    const stoppedQuickly = await page.evaluate(async runId => {
-      for (const listener of window.extensionMessageListeners) {
-        const response = listener({ type: 'SE_STOP_RUN', runId });
-        if (response !== undefined) return { reply: await response, beforeEnd: !window.mockRuntime.endCompleted };
-      }
-    }, nextId);
-    assert.deepEqual(stoppedQuickly.reply, { ok: true });
-    assert.equal(stoppedQuickly.beforeEnd, true, 'remote Stop must acknowledge before final saving finishes');
-    await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 5000 });
-    await panel.locator('#json').click();
-    assert.equal(JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text)).status, 'stopped');
+    assert.deepEqual(await send(page, { type: 'SE_RUN_STATUS', runId: id }), { ok: true, runId: id, running: true });
+    await waitFinished(page);
+    assert.deepEqual(await send(page, { type: 'SE_RUN_STATUS', runId: id }), { ok: true, runId: id, running: false });
+    const trace = await page.evaluate(() => ({ messages: window.runtimeMessages, events: window.runtimeEvents, max: window.mockRuntime.checkpointMax }));
+    assert.equal(trace.max, 1);
+    assert.ok(trace.events.indexOf('SE_RUN_BEGIN') < trace.events.indexOf('collector-start'));
+    const end = trace.messages.findIndex(item => item.type === 'SE_RUN_END');
+    assert.ok(trace.messages.slice(end + 1).every(item => item.type !== 'SE_RUN_CHECKPOINT'));
+    assert.equal(trace.messages[end].dataset.threads.length, 2);
+    assert.equal(trace.messages[end].dataset.threads.reduce((sum, item) => sum + item.replies.length, 0), 4);
+    assert.ok(trace.messages.filter(item => item.progress?.queue_probe != null).length < 25);
+    await start(panel, 5); await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 15000 });
+    assert.equal((await send(page, { type: 'SE_STOP_RUN', runId: id })).ok, false);
+    const current = await page.evaluate(() => window.mockJob.id);
+    assert.equal((await send(page, { type: 'SE_STOP_RUN', runId: current })).ok, true);
+    await waitFinished(page);
+    const stopped = await download(page, panel); assert.equal(stopped.status, 'stopped'); assert.ok(stopped.threads.length < 5);
+    assert.ok(stopped.warnings.includes(appText('collector_stopped')), 'an explicit Stop must retain its real user-stop reason');
+    await start(panel, 5); await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 15000 });
+    const starts = await page.evaluate(() => window.collectorStarts.length);
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+    await waitFinished(page);
+    await waitStatus(page, appText('recoveredInterrupted'));
+    assert.equal(await page.evaluate(() => window.mockJob.state), 'interrupted');
+    assert.ok(!(await panel.locator('#warning').innerText()).includes(appText('collector_stopped')), 'pagehide is an interruption, not a user Stop');
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    const suspended = await download(page, panel); assert.equal(suspended.status, 'partial'); assert.equal(suspended.stop_reason, 'source_tab_reloaded');
+    assert.ok(suspended.warnings.includes(appText('collector_source_reloaded')));
+    assert.ok(!JSON.stringify(suspended).includes(appText('collector_stopped')), 'neither export-level nor thread-level warnings may falsely attribute reload to Stop');
+    assert.equal(await page.evaluate(() => window.collectorStarts.length), starts, 'returning from BFCache must not resume a collector');
     assert.deepEqual(errors, []);
-    report.scenarios.push('Persistent run protocol: same-tab start before monitor, coalesced serialized checkpoints, flush before END, live status through final save, and validated immediate remote Stop');
+    report.scenarios.push('Serialized/coalesced checkpoints, live final-save status, END ordering, validated Stop, and BFCache abort without automatic resumption');
   } finally { await page.close(); }
 }
 
-async function persistenceFailures(browser) {
-  const { page, panel, errors } = await createPage(browser, { channelCount: 2, runtimeOptions: { failCheckpoints: true, failEnd: true, failMonitor: true } });
-  try {
-    await panel.locator('#count').fill('1');
-    await setFastDelay(panel);
-    await panel.locator('#start').click();
-    await page.waitForFunction(expected => document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#warning').textContent.includes(expected), appText('autosaveFailed', ['Synthetic storage quota failure.']), { timeout: 15000 });
-    await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 30000 });
-    assert.ok((await panel.locator('#warning').innerText()).includes(appText('exportSaveFailed', ['Synthetic final-save failure.'])));
-    assert.ok((await panel.locator('#warning').innerText()).includes(appText('monitorOpenFailed', ['Synthetic tab-open failure.'])));
-    await panel.locator('#json').click();
-    const preserved = JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text));
-    assert.equal(preserved.threads.length, 1, 'failed saving must not discard the in-memory result');
-    const before = await page.evaluate(() => window.collectorStarts.length);
-    await page.evaluate(() => { window.mockOptions.beginError = 'Synthetic begin refused.'; });
-    await panel.locator('#count').fill('2');
-    await panel.locator('#start').click();
-    await page.waitForFunction(expected => document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#status').textContent === expected, appText('beginFailedPrevious'));
-    assert.equal(await page.evaluate(() => window.collectorStarts.length), before, 'failed BEGIN must not start the collector');
-    await panel.locator('#json').click();
-    assert.deepEqual(JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text)), preserved, 'a refused new collection must retain the previous result');
-    assert.deepEqual(errors, []);
-    report.scenarios.push('Saving/open-monitor failures stay visible, collected text stays downloadable, and a refused BEGIN preserves the previous export');
-  } finally { await page.close(); }
+function savedJob(state = 'finished', id = 'saved-run') {
+  const source = { workspace_id: 'TEXAMPLE', channel_id: 'C0ATDK81Z9N', channel_name: 'saved-synthetic-channel', url: 'https://app.slack.com/client/TEXAMPLE/C0ATDK81Z9N' };
+  const message = (ts, text) => ({ id: ts, ts, author: 'Synthetic author', author_id: 'USYNTHETIC', text, permalink: `${source.url}?thread_ts=${ts}`, attachments: [], edited: false });
+  return { id, tabId: 7, state, source, options: { count: 2, position: 'current', mode: 'auto', delayMs: 500 }, progress: { phase: 'replies', detail: '<img src=x onerror="bad()"> Original $1 detail', collected: 1, requested: 2, replies: 1 }, updatedAt: '2026-12-07T12:00:00.000Z', error: state === 'interrupted' ? 'Synthetic source tab was closed.' : null,
+    dataset: { schema_version: '1.0', exported_at: '2026-12-07T12:00:00.000Z', source, selection: { requested_count: 2, position: 'current', mode: 'auto' }, status: state === 'finished' ? 'complete' : 'partial', stop_reason: state === 'finished' ? 'requested_count_collected' : 'in_progress', warnings: [], threads: [{ parent: message('1796000000.100000', 'Saved summary <script>not executable</script>'), replies: [message('1796000001.200001', 'Saved structured question $1')], expected_replies: 1, completeness: 'complete', warnings: [] }] } };
 }
 
-function savedDataset() {
-  const message = (ts, text) => ({ id: ts, ts, author: 'Synthetic author', author_id: 'USYNTHETIC', text, permalink: `https://app.slack.com/client/TEXAMPLE/C0ATDK81Z9N?thread_ts=${ts}`, attachments: [], edited: false });
-  return {
-    schema_version: '1.0', exported_at: '2026-12-06T12:00:00.000Z',
-    source: { workspace_id: 'TEXAMPLE', channel_id: 'C0ATDK81Z9N', channel_name: 'saved-synthetic-channel', url: 'https://app.slack.com/client/TEXAMPLE/C0ATDK81Z9N' },
-    selection: { requested_count: 1, position: 'current', mode: 'auto' }, status: 'complete', stop_reason: 'requested_count_collected', warnings: [],
-    threads: [{ parent: message('1796000000.100000', 'Saved summary'), replies: [message('1796000001.200001', 'Saved structured question')], expected_replies: 1, completeness: 'complete', warnings: [] }],
-  };
-}
-
-async function savedRecovery(browser) {
+async function recoveryAndRemoteRun(browser) {
   for (const state of ['finished', 'interrupted', 'running']) {
-    const job = { id: 'saved-run', tabId: 7, state, dataset: savedDataset(), options: { count: 1, position: 'current', mode: 'auto', delayMs: 900 }, source: savedDataset().source, error: state === 'interrupted' ? 'Synthetic source tab was closed.' : null };
-    const { page, panel, errors } = await createPage(browser, { runtimeOptions: { job } });
+    const { page, panel, errors } = await createPage(browser, { runtimeOptions: { job: savedJob(state), autoload: true } });
     try {
+      await panel.locator('#downloads').waitFor({ state: 'visible' });
+      await assertFocus(page, 'outside-focus-target');
+      assert.equal(await page.evaluate(() => window.collectorStarts.length), 0);
       if (state === 'running') {
-        await page.waitForFunction(expected => document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#status').textContent === expected, appText('otherRunActive'));
-        assert.equal(await panel.locator('#downloads').isVisible(), false, 'an active run from another tab must not be adopted');
+        assert.equal(await panel.locator('#status').innerText(), appText('otherRunActive'));
+        assert.equal(await panel.locator('#detail').textContent(), '<img src=x onerror="bad()"> Original $1 detail');
+        assert.equal(await panel.locator('#detail img').count(), 0);
+        assert.equal(await panel.locator('#clear').isVisible(), false);
+        const partial = await download(page, panel); assert.equal(partial.status, 'partial');
+        await panel.locator('#stop').focus(); await page.keyboard.press('Enter');
+        await panel.locator('#stop').evaluate(node => node.click());
+        await waitStatus(page, appText('stoppedReady')); await assertFocus(page, 'json');
+        assert.equal(await page.evaluate(() => window.runtimeMessages.filter(item => item.type === 'SE_STOP').length), 1);
       } else {
-        await panel.locator('#downloads').waitFor({ state: 'visible', timeout: 5000 });
         assert.equal(await panel.locator('#status').innerText(), appText(state === 'interrupted' ? 'recoveredInterrupted' : 'recoveredReady'));
-        if (state === 'interrupted') assert.match(await panel.locator('#warning').innerText(), /source tab was closed/);
-        await panel.locator('#json').click();
-        const data = JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text));
-        assert.equal(data.threads[0].parent.text, 'Saved summary');
-        assert.equal(data.status, state === 'interrupted' ? 'partial' : 'complete');
+        const data = await download(page, panel); assert.equal(data.status, state === 'interrupted' ? 'partial' : 'complete');
+        assert.equal(data.threads[0].parent.text, 'Saved summary <script>not executable</script>');
       }
-      assert.equal(await page.evaluate(() => window.collectorStarts.length), 0, 'opening saved data must never resume collection');
       assert.equal(await page.evaluate(() => window.fixture.opened.length), 0);
-      assert.equal(await page.evaluate(() => window.runtimeMessages.some(message => message.type === 'SE_RUN_BEGIN')), false);
-      await panel.locator('#monitor').click();
-      assert.equal(await page.evaluate(() => window.runtimeMessages.filter(message => message.type === 'SE_OPEN_MONITOR').length), 1);
+      await panel.locator('#clear').click(); await page.waitForFunction(() => window.mockJob === null);
+      assert.equal(await panel.locator('#downloads').isVisible(), false);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   }
-  report.scenarios.push('Saved finished/interrupted exports recover without execution; an active run in another tab is only linked to its monitor');
+  report.scenarios.push('Finished/interrupted exports recover without collection; another tab’s active run stays visible, downloadable and stoppable inside this panel');
 }
 
-async function monitorAppearance(browser) {
-  const page = await browser.newPage({ viewport: { width: 1100, height: 850 } });
-  const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-  const snapshot = savedDataset();
-  snapshot.status = 'partial';
-  snapshot.selection.requested_count = 10;
-  const detail = appText('collector_reading_replies', [1, 10, 1, '/1']);
-  const job = { id: 'visual-run', tabId: 7, state: 'running', source: snapshot.source, options: { count: 10 }, dataset: snapshot, progress: { phase: 'replies', detail, collected: 1, requested: 10, replies: 1 }, updatedAt: '2026-12-07T12:00:00.000Z' };
+async function failureRetention(browser) {
+  const { page, panel, errors } = await createPage(browser, { channelCount: 2, runtimeOptions: { failCheckpoints: true, failEnd: true, failPreferencesSet: true } });
   try {
-    await page.route('https://exporter.example/**', route => {
-      const name = new URL(route.request().url()).pathname.replace(/^\//, '');
-      if (!['monitor.html', 'monitor.css', 'monitor.js', 'i18n.js', 'export.js'].includes(name)) return route.abort();
-      const type = name.endsWith('.css') ? 'text/css' : name.endsWith('.js') ? 'application/javascript' : 'text/html';
-      return route.fulfill({ contentType: type, body: fs.readFileSync(path.join(extension, name)) });
-    });
-    await page.addInitScript(({ catalog, english, locale, job }) => {
-      window.monitorJob = job;
-      window.monitorDownloads = [];
-      window.browser = {
-        i18n: { getUILanguage: () => locale === 'pt_BR' ? 'pt-BR' : 'en-US', getMessage: (key, values = []) => (catalog[key] || english[key])?.message.replace(/\$(\d+)/g, (match, index) => String(values[Number(index) - 1] ?? match)) || '' },
-        runtime: { sendMessage: async message => {
-          if (message.type === 'SE_GET_JOB') return { ok: true, job: window.monitorJob };
-          if (message.type === 'SE_DOWNLOAD') { await new Promise(resolve => setTimeout(resolve, 300)); window.monitorDownloads.push(message); return { ok: true }; }
-          return { ok: true };
-        } },
-        storage: { onChanged: { addListener() {} } },
-      };
-    }, { catalog: catalogs[activeLocale], english: catalogs.en, locale: activeLocale, job });
-    await page.goto('https://exporter.example/monitor.html');
-    await page.locator('#detail').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#detail').innerText(), detail);
-    assert.equal(await page.locator('#status').innerText(), appText('collectingMessages'));
-    for (const scheme of ['light', 'dark']) {
-      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
-      for (const width of [1100, 320]) {
-        await page.setViewportSize({ width, height: width === 320 ? 640 : 850 });
-        const surface = await page.evaluate(() => ({ background: getComputedStyle(document.documentElement).backgroundColor, color: getComputedStyle(document.documentElement).color, detail: getComputedStyle(document.querySelector('#detail')).color, overflow: document.documentElement.scrollWidth - innerWidth }));
-        assert.ok(contrast(surface.background, surface.color) >= 4.5);
-        assert.ok(contrast(surface.background, surface.detail) >= 4.5);
-        assert.ok(surface.overflow <= 1, 'monitor must fit a narrow viewport without horizontal scrolling');
-        const controls = await page.locator('button:visible').evaluateAll(elements => elements.map(element => { const box = element.getBoundingClientRect(); return { id: element.id, width: box.width, height: box.height, transition: getComputedStyle(element).transitionDuration }; }));
-        assert.ok(controls.every(control => control.width >= 44 && control.height >= 44));
-        assert.ok(controls.every(control => control.transition.split(',').every(value => parseFloat(value) === 0)));
-        await page.screenshot({ path: path.join(artifacts, `monitor-${scheme}-${width}.png`), fullPage: true });
+    await start(panel); await waitFinished(page);
+    assert.ok((await panel.locator('#warning').innerText()).includes(appText('exportSaveFailed', ['Synthetic final-save failure.'])));
+    assert.match(await panel.locator('#warning').innerText(), /Synthetic preferences write failure/);
+    const preserved = await download(page, panel); assert.equal(preserved.threads.length, 1);
+    await page.evaluate(() => { window.mockOptions.beginError = 'Synthetic BEGIN refused.'; });
+    await panel.locator('#start').click(); await waitStatus(page, appText('beginFailedPrevious'));
+    assert.deepEqual(await download(page, panel), preserved, 'a failed BEGIN must retain the in-memory result');
+    await page.evaluate(() => { window.mockOptions.downloadError = 'Synthetic chooser failure.'; });
+    await panel.locator('#json').click();
+    await page.waitForFunction(() => document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#warning').textContent.includes('Synthetic chooser failure.'));
+    assert.equal(await panel.locator('#downloads').isVisible(), true);
+    await page.evaluate(() => { window.mockOptions.clearError = 'Synthetic clear failure.'; });
+    await panel.locator('#clear').click();
+    await page.waitForFunction(() => document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#warning').textContent.includes('Synthetic clear failure.'));
+    assert.equal(await panel.locator('#downloads').isVisible(), true);
+    const replacement = savedJob('running', 'newer-run-in-another-tab');
+    await page.evaluate(next => { window.mockOptions.clearError = null; window.publishJob(next); }, replacement);
+    await panel.locator('#clear').click();
+    await waitStatus(page, appText('otherRunActive'));
+    assert.equal(await page.evaluate(() => window.mockJob.id), replacement.id, 'clearing a stale local result must not erase the newer saved run');
+    assert.equal(await page.evaluate(() => window.runtimeMessages.filter(item => item.type === 'SE_CLEAR_JOB').at(-1).runId), 'run-1');
+    assert.equal(await panel.locator('#stop').isVisible(), true, 'the panel can follow and stop the newer run after explicit Clear');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+  const race = await createPage(browser, { runtimeOptions: { job: savedJob(), getJobDelayMs: 100, clearDelayMs: 100 } });
+  try {
+    await race.panel.locator('#downloads').waitFor({ state: 'visible' });
+    await show(race.page, false); await race.panel.locator('#clear').click();
+    await waitStatus(race.page, appText('savedExportCleared'));
+    await race.page.waitForTimeout(250);
+    assert.equal(await race.panel.locator('#downloads').isVisible(), false, 'a stale GET cannot restore a cleared export');
+    assert.deepEqual(race.errors, []);
+  } finally { await race.page.close(); }
+  report.scenarios.push('Storage/preferences/download/Clear failures retain captured text; refused BEGIN preserves the prior result; delayed reads cannot revive cleared data');
+}
+
+function luminance(color) { return color.match(/[\d.]+/g).slice(0, 3).map(Number).map(value => value / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0); }
+function contrast(a, b) { const left = luminance(a), right = luminance(b); return (Math.max(left, right) + .05) / (Math.min(left, right) + .05); }
+async function layout(browser) {
+  const { page, panel, errors } = await createPage(browser, { channelId: 'CUNKNOWN123', viewport: { width: 320, height: 640 } });
+  try {
+    await setFastDelay(panel);
+    for (const theme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: theme === 'dark' ? 'reduce' : 'no-preference' });
+      const colors = await panel.locator('.panel').evaluate(node => { const root = node.getRootNode(); return { background: getComputedStyle(node).backgroundColor, text: getComputedStyle(root.querySelector('h1')).color, muted: getComputedStyle(root.querySelector('#count-note')).color, transition: getComputedStyle(root.querySelector('#position-segments'), '::before').transitionDuration }; });
+      assert.ok(contrast(colors.background, colors.text) >= 4.5); assert.ok(contrast(colors.background, colors.muted) >= 4.5);
+      assert.ok(theme === 'dark' ? luminance(colors.background) < .1 : luminance(colors.background) > .9);
+      if (theme === 'dark') assert.ok(colors.transition.split(',').every(value => parseFloat(value) === 0));
+      for (const height of [640, 400]) {
+        await page.setViewportSize({ width: 320, height });
+        for (const selector of ['#count', '#position-current', '#mode-reviews', '#delay', '#start']) {
+          await panel.locator(selector).focus();
+          const rect = await panel.locator(selector).evaluate(node => { const root = node.getRootNode(); const panel = root.querySelector('.panel').getBoundingClientRect(); const box = node.getBoundingClientRect(); const main = root.querySelector('main'); return { top: panel.top, right: panel.right, bottom: panel.bottom, inputTop: box.top, inputBottom: box.bottom, overflow: main.scrollWidth - main.clientWidth, pageOverflow: document.documentElement.scrollWidth - innerWidth }; });
+          assert.equal(rect.top, 0); assert.ok(rect.right <= 321 && rect.bottom <= height + 1); assert.ok(rect.inputTop >= -1 && rect.inputBottom <= height + 1); assert.ok(rect.overflow <= 1 && rect.pageOverflow <= 1);
+        }
+        await checkTargets(page, `${theme}-320x${height}`);
+        await page.screenshot({ path: path.join(artifacts, `panel-${theme}-320x${height}.png`) });
       }
     }
-    await page.locator('#json').focus();
-    await page.keyboard.press('Enter');
-    assert.equal(await page.locator('#json').getAttribute('aria-busy'), 'true');
-    assert.equal(await page.locator('#json').innerText(), appText('requestingDownload'));
-    await page.locator('#json').evaluate(button => button.click());
-    await page.waitForFunction(() => window.monitorDownloads.length === 1);
-    assert.equal(await page.locator('#json').getAttribute('aria-busy'), 'false');
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'json');
-    const exported = JSON.parse(await page.evaluate(() => window.monitorDownloads[0].text));
-    assert.equal(exported.status, 'partial');
-    assert.equal(exported.threads[0].parent.text, 'Saved summary');
     assert.deepEqual(errors, []);
-    report.scenarios.push('Monitor light/dark, reduced motion and narrow layout: live phase detail, readable contrast, 44px actions, immediate download feedback and preserved partial JSON');
+    report.scenarios.push('Light/dark contrast, 44px native controls, reduced-motion sliding indicators, keyboard reachability and 320×400/640 layouts');
   } finally { await page.close(); }
 }
 
 async function main() {
   fs.mkdirSync(artifactRoot, { recursive: true });
   const localeFilter = process.env.EXPORTER_UI_LANGUAGE;
-  if (localeFilter && !['en', 'pt_BR'].includes(localeFilter)) throw new Error('EXPORTER_UI_LANGUAGE must be en or pt_BR.');
-  const scenario = process.env.EXPORTER_UI_SCENARIO;
-  if (scenario && !['keyboard', 'modes', 'layout', 'persistence', 'recovery', 'monitor'].includes(scenario)) throw new Error('EXPORTER_UI_SCENARIO must be keyboard, modes, layout, persistence, recovery, or monitor.');
+  const selected = process.env.EXPORTER_UI_SCENARIO;
+  const scenarios = { keyboard: keyboardAndCollection, modes: modesAndPreferences, reattach: reattachAndNavigation, persistence: persistenceAndLifecycle, recovery: recoveryAndRemoteRun, failure: failureRetention, layout };
+  if (selected && !scenarios[selected]) throw new Error(`Unknown scenario ${selected}`);
+  if (localeFilter && !catalogs[localeFilter]) throw new Error(`Unknown locale ${localeFilter}`);
   const browser = await firefox.launch({ headless: true, ...(process.env.FIREFOX_PATH ? { executablePath: process.env.FIREFOX_PATH } : {}) });
   try {
-    for (const locale of localeFilter ? [localeFilter] : ['en', 'pt_BR']) {
-      activeLocale = locale;
-      artifacts = path.join(artifactRoot, locale);
-      fs.mkdirSync(artifacts, { recursive: true });
-      const firstScenario = report.scenarios.length;
-      if (!scenario || scenario === 'keyboard') await keyboardAndCollection(browser);
-      if (!scenario || scenario === 'modes') await channelModes(browser);
-      if (!scenario || scenario === 'layout') await smallViewports(browser);
-      if (!scenario || scenario === 'persistence') { await persistenceAndRemoteStop(browser); await persistenceFailures(browser); }
-      if (!scenario || scenario === 'recovery') await savedRecovery(browser);
-      if (!scenario || scenario === 'monitor') await monitorAppearance(browser);
-      for (let index = firstScenario; index < report.scenarios.length; index++) report.scenarios[index] = `[${locale}] ${report.scenarios[index]}`;
+    for (const current of localeFilter ? [localeFilter] : ['en', 'pt_BR']) {
+      locale = current; artifacts = path.join(artifactRoot, locale); fs.mkdirSync(artifacts, { recursive: true });
+      for (const [name, scenario] of Object.entries(scenarios)) { if (selected && selected !== name) continue; const before = report.scenarios.length; await scenario(browser); for (let index = before; index < report.scenarios.length; index++) report.scenarios[index] = `[${locale}] ${report.scenarios[index]}`; }
     }
     fs.writeFileSync(path.join(artifactRoot, 'ui-test-report.json'), JSON.stringify(report, null, 2));
-    console.log(`PASS: ${report.scenarios.length} Firefox UI/accessibility scenarios with actual DOM parser, collector, and formatter.`);
-    for (const scenario of report.scenarios) console.log(`- ${scenario}`);
-    console.log(`Screenshots and measurements: ${artifactRoot} (synthetic messages only).`);
+    console.log(`PASS: ${report.scenarios.length} Firefox panel scenarios with the production collector/parser/formatter.`);
+    for (const item of report.scenarios) console.log(`- ${item}`);
+    console.log(`Screenshots: ${artifactRoot} (synthetic messages only).`);
   } finally { await browser.close(); }
 }
-
 main().catch(error => { console.error(error); process.exitCode = 1; });
