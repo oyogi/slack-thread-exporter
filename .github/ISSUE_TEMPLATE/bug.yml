@@ -1,0 +1,25 @@
+name: Bug / Problema
+description: An export failed or is incomplete, or the panel misbehaves / A exportação falhou ou veio incompleta, ou o painel não funciona bem
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not share real messages, names, exports, tokens or Slack HTML. Use invented text, also in screenshots.
+
+        Não compartilhe mensagens, nomes, exportações, tokens ou HTML reais do Slack. Use textos inventados, também nas capturas de tela.
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect? / O que aconteceu, e o que você esperava?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Steps to reproduce / Passos para reproduzir
+      description: Number of messages, starting point and loading delay / Quantidade de mensagens, ponto de partida e intervalo
+  - type: input
+    attributes:
+      label: Extension, Firefox and system versions / Versões da extensão, do Firefox e do sistema
+      placeholder: 1.5.3, Firefox 153, Fedora 45
+    validations:
+      required: true

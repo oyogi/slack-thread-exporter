@@ -1,0 +1,9 @@
+name: Idea / Ideia
+description: Suggest an improvement / Sugira uma melhoria
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What would you like to do that you cannot today? / O que você gostaria de fazer e hoje não consegue?
+    validations:
+      required: true
