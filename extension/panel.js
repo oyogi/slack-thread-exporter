@@ -153,10 +153,19 @@
   function updateDelay() { const value = t("delayValue", "$1 ms", [$("#delay").value]); text("#delay-value", value); $("#delay").setAttribute("aria-valuetext", value); }
   function buttonState(selector, busy, label) { $(selector).setAttribute("aria-disabled", String(busy)); $(selector).setAttribute("aria-busy", String(busy)); text(selector, label); }
   function canFocus(node) { return node?.isConnected && !node.disabled && !node.matches?.(":disabled") && !node.closest("[hidden]") && node.getClientRects().length > 0; }
+  function revealControl(node) {
+    const main = $("main");
+    if (!main.contains(node)) return;
+    const viewport = main.getBoundingClientRect();
+    const rect = node.getBoundingClientRect();
+    // Keep the focus outline inside the panel without scrolling the Slack pane.
+    if (rect.top < viewport.top + 4) main.scrollTop -= viewport.top + 4 - rect.top;
+    else if (rect.bottom > viewport.bottom - 4) main.scrollTop += rect.bottom - viewport.bottom + 4;
+  }
   function focus(node) {
     if (!canFocus(node)) return;
     node.focus({ preventScroll: true });
-    if (panel.contains(node)) { const viewport = $("main").getBoundingClientRect(); const rect = node.getBoundingClientRect(); if (rect.top < viewport.top || rect.bottom > viewport.bottom) node.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" }); }
+    revealControl(node);
   }
   function sameChannel(left, right) { return left?.channel_id && left.channel_id === right?.channel_id && left.workspace_id === right?.workspace_id; }
 
@@ -520,7 +529,14 @@
     }
   }
   shadow.addEventListener("pointerdown", panelInteraction);
-  shadow.addEventListener("focusin", event => { panelInteraction(event); if (panel.contains(event.target) && event.target !== $("#minimize")) lastPanelFocus = event.target; });
+  shadow.addEventListener("focusin", event => {
+    panelInteraction(event);
+    if (panel.contains(event.target) && event.target !== $("#minimize")) {
+      lastPanelFocus = event.target;
+      // Don't move a control under a pressed pointer.
+      if (!event.target.matches(":active")) revealControl(event.target);
+    }
+  });
   shadow.addEventListener("keydown", event => { if (event.key === "Escape" && !event.defaultPrevented && !panel.hidden && panel.contains(event.target)) { event.preventDefault(); event.stopPropagation(); minimize(); } });
   function settingChanged(event) {
     preferencesTouched = true;

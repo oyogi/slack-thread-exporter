@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Treat counts such as “1 mil respostas” and “1 thousand replies” as unknown until an exact count is available.
+- Keep links quoted in messages and attachments separate from the message permalink.
+- Keep the focused control and its outline visible in short windows.
+- Load the packaged SVG in the Firefox panel tests.
+
 ## 1.5.3
 
 - Add a synchronized message-count slider and numeric input, with keyboard support and saved preferences.
