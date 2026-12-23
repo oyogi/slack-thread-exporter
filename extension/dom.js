@@ -58,6 +58,13 @@
     return /^\d{9,12}\.\d{1,6}$/.test(text) ? text : null;
   }
 
+  function messageStamp(row) {
+    // A link quoted in the message or an attachment belongs to the text.
+    const outsideBody = node => !node.closest(SELECTORS.body);
+    return selectAll(row, 'a.c-timestamp[href]').find(outsideBody) ||
+      selectAll(row, 'a[href*="/archives/"][href*="/p"]').find(outsideBody);
+  }
+
   function timestampFor(row) {
     if (!row) return null;
     for (const value of [
@@ -71,7 +78,7 @@
       const ts = canonicalTS(value);
       if (ts) return ts;
     }
-    const href = row.querySelector?.('a.c-timestamp[href], a[href*="/archives/"][href*="/p"]')?.getAttribute("href") || "";
+    const href = messageStamp(row)?.getAttribute("href") || "";
     const digits = href.match(/\/p(\d{15,18})(?:[?#]|$)/)?.[1];
     return digits ? `${digits.slice(0, -6)}.${digits.slice(-6)}` : null;
   }
@@ -251,7 +258,7 @@
 
   function parseCount(value) {
     // Locale grouping characters are stripped; decimals and abbreviated counts remain unknown.
-    if (/\d(?:[.,]\d+)?\s*[kmb](?:\b|$)/i.test(String(value || ""))) return null;
+    if (/\d\s*(?:[kmb]|mil|milhão|milhões|thousand|million|billion)\b/i.test(String(value || ""))) return null;
     const match = String(value || "").match(/(?:^|\s)([0-9][0-9.,\s\u00a0\u202f]*)(?=\s*[A-Za-zÀ-ž]|$)/);
     if (!match) return null;
     const raw = match[1].trim();
@@ -288,7 +295,7 @@
     const ts = timestampFor(row);
     if (!ts) return null;
     const channelId = row.getAttribute("data-msg-channel-id") || context.channel_id || null;
-    const stamp = row.querySelector('a.c-timestamp[href], a[href*="/archives/"][href*="/p"]');
+    const stamp = messageStamp(row);
     let permalink = absoluteURL(stamp?.getAttribute("href"), row.ownerDocument);
     // Build a link only when there is enough observed context to make one.
     if (!permalink && context.workspace_id && channelId) {

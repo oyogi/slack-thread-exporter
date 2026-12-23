@@ -422,8 +422,14 @@ def main():
         }
         (profile / "user.js").write_text("\n".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});" for k, v in prefs.items()))
         log = (folder / "firefox.log").open("w")
-        process = subprocess.Popen([binary, "-headless", "-no-remote", "-profile", str(profile), "-marionette", "--remote-allow-system-access", "about:blank"], stdout=log, stderr=log,
-                                   env={**os.environ, "MOZ_HEADLESS_WIDTH": "1440", "MOZ_HEADLESS_HEIGHT": "1000"})
+        # Firefox 159 replaced the command-line flag. Keep both for older ESR builds.
+        process = subprocess.Popen(
+            [binary, "-headless", "-no-remote", "-profile", str(profile), "-marionette",
+             "--remote-allow-system-access", "about:blank"],
+            stdout=log, stderr=log,
+            env={**os.environ, "MOZ_HEADLESS_WIDTH": "1440", "MOZ_HEADLESS_HEIGHT": "1000",
+                 "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1"},
+        )
         driver = None
         try:
             def can_connect():

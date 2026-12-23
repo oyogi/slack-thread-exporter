@@ -142,7 +142,7 @@ async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { wid
         onMessage: { addListener: listener => window.extensionMessageListeners.push(listener) },
       },
     };
-  }, { ...runtimeOptions, locale, catalog: catalogs[locale], english: catalogs.en, iconURL: `data:image/png;base64,${fs.readFileSync(path.join(extension, 'icons/icon-32.png')).toString('base64')}` });
+  }, { ...runtimeOptions, locale, catalog: catalogs[locale], english: catalogs.en, iconURL: `data:image/svg+xml;base64,${fs.readFileSync(path.join(extension, 'icons/icon.svg')).toString('base64')}` });
   for (const file of ['i18n.js', 'dom.js', 'export.js', 'collector.js', 'checkpoints.js', 'jobs.js', 'panel.js']) {
     if (file === 'panel.js') await page.evaluate(() => {
       const start = window.SlackExportCollector.prototype.start;
