@@ -476,3 +476,37 @@ test('optional uploaded HTML snapshot parses channel and thread messages without
   assert.ok(result.allHaveText);
   assert.deepEqual(result.replyCounts, Array(6).fill(1));
 });
+
+test('abbreviated Portuguese counts cannot certify a complete thread', async t => {
+  const page = await fixturePage({ channelCount: 1, replyCount: 3, advertisedReplies: '1 mil' });
+  t.after(() => page.close());
+  const counts = await page.evaluate(() =>
+    ['1 mil respostas', '2,5 mil respostas', '1 milhão', '2 milhões', '1 thousand replies',
+      '1.2K replies', '1.000 respostas', '12 respostas'].map(SlackExportDOM.parseCount));
+  assert.deepEqual(counts, [null, null, null, null, null, null, 1000, 12]);
+  const result = await collect(page, { count: 1, position: 'current' });
+  assert.equal(result.status, 'partial');
+  assert.equal(result.threads[0].completeness, 'unknown');
+});
+
+test('a quoted permalink cannot replace a missing message timestamp link', async t => {
+  const page = await fixturePage({ channelCount: 1 }, ['dom.js']);
+  t.after(() => page.close());
+  const observed = await page.evaluate(() => {
+    const row = document.querySelector('[data-qa="message_container"]');
+    row.querySelector('a.c-timestamp').remove();
+    const link = document.createElement('a');
+    link.href = 'https://example.slack.com/archives/COTHER/p1797006000100000?thread_ts=1797006000.200000';
+    link.textContent = 'Other conversation';
+    row.querySelector('[data-qa="message-text"]').append(link);
+    const message = SlackExportDOM.parseMessage(row);
+    const copy = row.cloneNode(true);
+    copy.removeAttribute('data-msg-ts');
+    return [message.ts, message.thread_ts, message.permalink, message.text, SlackExportDOM.timestampFor(copy)];
+  });
+  assert.equal(observed[0], '1796000000.100000');
+  assert.equal(observed[1], null);
+  assert.equal(observed[2], null);
+  assert.match(observed[3], /Other conversation/);
+  assert.equal(observed[4], null);
+});
