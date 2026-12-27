@@ -4,9 +4,9 @@
 
 **Exporte uma conversa do Slack em JSON com a mensagem original e as respostas de cada thread.**
 
-![Firefox 140+](https://img.shields.io/badge/Firefox-140%2B-ff7139?logo=firefoxbrowser&logoColor=white)
-[![CI](https://github.com/oyogi/slack-thread-exporter/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/oyogi/slack-thread-exporter/actions/workflows/ci.yml)
-[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-1a5fb4)](LICENSE)
+<a href="https://github.com/oyogi/slack-thread-exporter/actions/workflows/ci.yml"><img src="https://github.com/oyogi/slack-thread-exporter/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" align="middle"></a>
+`Firefox 140+`
+[`MIT`](LICENSE)
 
 [Instalação](#instalação-temporária) · [Primeira coleta](#primeira-coleta) · [Exemplos em JSON](#o-que-vem-no-json) · [English](README.en.md)
 

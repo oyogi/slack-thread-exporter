@@ -4,9 +4,9 @@
 
 **Save Slack conversations as JSON with the original message and replies for each thread.**
 
-![Firefox 140+](https://img.shields.io/badge/Firefox-140%2B-ff7139?logo=firefoxbrowser&logoColor=white)
-[![CI](https://github.com/oyogi/slack-thread-exporter/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/oyogi/slack-thread-exporter/actions/workflows/ci.yml)
-[![License MIT](https://img.shields.io/badge/license-MIT-1a5fb4)](LICENSE)
+<a href="https://github.com/oyogi/slack-thread-exporter/actions/workflows/ci.yml"><img src="https://github.com/oyogi/slack-thread-exporter/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" align="middle"></a>
+`Firefox 140+`
+[`MIT`](LICENSE)
 
 [Install](#temporary-installation) · [First export](#first-export) · [JSON examples](#inside-the-json) · [Português](README.md)
 
