@@ -2,6 +2,9 @@
 
 ## 1.6.2
 
+- Keep unresolved settings warnings visible when starting or clearing a collection. A refused replacement also retains the previous save error.
+- Wait when a message's timestamp link and channel ID disagree. If a conflict appears during collection, keep verified messages and report the interruption.
+- Keep the export source URL limited to the workspace and channel. Message text and permalinks are unchanged.
 - Keep the saved result until the replacement writes its first parent. Recover the prior result after empty, stopped or interrupted replacements. A stale panel must review a newer result before replacing it.
 - Confirm download completion, preserve the export when Firefox interrupts a download, and offer **Show in folder** only after confirmation. The shortcut is scoped to one tab and its last completed download.
 - Add single-message adjustments to the slider, supporting keyboard and touch. Keep the original numeric input and range.

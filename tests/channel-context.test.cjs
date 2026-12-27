@@ -35,12 +35,12 @@ test('public channels, private groups and direct-message routes retain their own
   const doc = { querySelectorAll: () => [] };
   for (const workspace of ['TDEMOALPHA', 'TDEMOBETA']) {
     for (const channel of ['CDEMOOPEN', 'GDEMOCLOSED', 'DDEMODIRECT']) {
-      for (const suffix of ['', '?view=messages', '/thread/example']) {
+      for (const suffix of ['', '?view=messages', '/thread/example', '?search=other-channel#unrelated']) {
         const url = root + workspace + '/' + channel + suffix;
         const matched = dom.channelContext(doc, { href: url });
         assert.equal(matched.workspace_id, workspace);
         assert.equal(matched.channel_id, channel);
-        assert.equal(matched.url, url);
+        assert.equal(matched.url, root + workspace + '/' + channel);
       }
     }
   }
@@ -93,6 +93,12 @@ test('the timestamp guards channel switches without a row ID and excludes quoted
   insideText = false;
   href = 'https://example.com/archives/CDEMOOLD/p1796000000000001';
   assert.equal(dom.channelReady(doc, location), true);
+  href = '/archives/CDEMONEW/p1796000000000001';
+  assert.equal(dom.channelReady(doc, location), true);
+  const attributes = row.getAttribute;
+  row.getAttribute = key => key === 'data-msg-channel-id' ? 'CDEMONEW' : attributes(key);
+  href = '/archives/CDEMOOLD/p1796000000000001';
+  assert.equal(dom.channelReady(doc, location), false, 'the channel attribute updated before the timestamp link');
   href = '/archives/CDEMONEW/p1796000000000001';
   assert.equal(dom.channelReady(doc, location), true);
 });

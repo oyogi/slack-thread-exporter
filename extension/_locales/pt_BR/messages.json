@@ -260,6 +260,9 @@
   "collector_unverified_reply": {
     "message": "Uma resposta foi ignorada porque a mensagem principal estava fora da área carregada e não foi possível confirmar a qual thread ela pertencia."
   },
+  "collector_channel_conflict": {
+    "message": "O link de uma mensagem aponta para outro canal. Aguarde o Slack carregar e tente novamente."
+  },
   "collector_wrong_channel": {
     "message": "Uma mensagem de outro canal apareceu na thread."
   },

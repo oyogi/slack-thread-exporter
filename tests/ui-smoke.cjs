@@ -525,13 +525,20 @@ async function failureRetention(browser) {
   } finally { await activation.page.close(); }
   const { page, panel, errors } = await createPage(browser, { channelCount: 2, runtimeOptions: { failCheckpoints: true, failEnd: true, failPreferencesSet: true } });
   try {
-    await start(panel); await waitFinished(page);
+    // Reproduce a preference failure that arrives BEFORE collection starts.
+    await panel.locator('#count').fill('1');
+    await setFastDelay(panel);
+    await page.waitForFunction(() => document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#warning').textContent.includes('Synthetic preferences write failure'));
+    await panel.locator('#start').click();
+    await waitFinished(page);
     assert.ok((await panel.locator('#warning').innerText()).includes(appText('exportSaveFailed', ['Synthetic final-save failure.'])));
     assert.match(await panel.locator('#warning').innerText(), /Synthetic preferences write failure/);
     const preserved = await download(page, panel); assert.equal(preserved.threads.length, 1);
     await page.evaluate(() => { window.mockOptions.beginError = 'Synthetic BEGIN refused.'; });
     await openCollectionForm(panel);
     await panel.locator('#start').click(); await waitStatus(page, appText('beginFailedPrevious'));
+    assert.match(await panel.locator('#warning').innerText(), /Synthetic final-save failure/);
+    assert.match(await panel.locator('#warning').innerText(), /Synthetic preferences write failure/);
     assert.deepEqual(await download(page, panel), preserved, 'a failed BEGIN must retain the in-memory result');
     await page.evaluate(() => { window.mockOptions.downloadError = 'Synthetic chooser failure.'; });
     await panel.locator('#json').click();

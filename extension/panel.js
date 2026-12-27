@@ -421,6 +421,10 @@
 
   function text(selector, value) { const node = $(selector); const content = String(value ?? ""); if (node.textContent !== content) node.textContent = content; }
   function warning(key, value) { if (value) warnings.set(key, String(value)); else warnings.delete(key); }
+  function clearRunWarnings() {
+    // A new run or Clear cannot fix a failed activation, layout or preference write.
+    for (const key of ["begin", "clear", "data", "download", "load", "partial", "route", "save", "stop"]) warnings.delete(key);
+  }
   function running() { return Boolean(run); }
   function active() { return running() || jobs.active(job); }
   function currentView() { return run ? { id: run.id, source: run.source, options: run.options, state: run.stopping ? "stopping" : "running", progress: lastProgress } : job; }
@@ -728,7 +732,7 @@
         // The background merges only these fields under its shared write queue.
         // Opening an old panel must not overwrite another tab's newer options.
         await request({ type: "SE_SAVE_PREFERENCES", patch: changed });
-        warning("preferences", "");
+        if (warnings.delete("preferences")) render();
       }).catch(error => { warning("preferences", t("preferencesSaveFailed", "Your settings could not be saved. You can still collect messages. $1", [error.message])); render(); });
     }, 150);
   }
@@ -779,7 +783,7 @@
     }
     watcher.pause();
     savePreferences();
-    warnings.clear();
+    warning("begin", "");
     actionMessage = "";
     lastProgress = null;
     collector = null;
@@ -797,6 +801,7 @@
       run.id = begin.runId;
       ownedRunId = run.id;
       saveBlocked = false;
+      clearRunWarnings();
       updateJob({ id: run.id, source, options, state: "running", dataset: null, progress: null });
       refreshContext();
       if (run.stopping) {
@@ -933,7 +938,7 @@
     render();
     try {
       await request({ type: "SE_CLEAR_JOB", runId: id });
-      if (job?.id === id) { updateJob(null); collector = null; ownedRunId = null; saveBlocked = false; warnings.clear(); actionMessage = t("savedExportCleared", "Saved export cleared."); }
+      if (job?.id === id) { updateJob(null); collector = null; ownedRunId = null; saveBlocked = false; clearRunWarnings(); actionMessage = t("savedExportCleared", "Saved export cleared."); }
     } catch (error) {
       // Clear explicitly releases this local result. If another run replaced it,
       // leave that newer saved run untouched and let the panel follow it.
@@ -944,7 +949,7 @@
         saveBlocked = false;
         collector = null;
         ownedRunId = null;
-        warnings.clear();
+        clearRunWarnings();
         updateJob(replacement, true);
         actionMessage = replacement ? "" : t("savedExportCleared", "Saved export cleared.");
       } else warning("clear", t("clearSavedFailed", "Could not clear the saved export. $1", [error.message]));

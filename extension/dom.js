@@ -66,14 +66,14 @@
       selectAll(row, 'a[href*="/archives/"][href*="/p"]').find(outsideBody);
   }
 
-  // Slack can recycle a row without data-msg-channel-id during navigation.
-  // Only the row's own Slack timestamp can stand in for that attribute.
-  function rowChannelId(row, stamp) {
+  // A recycled row can update its channel attribute before its timestamp link.
+  // Accept either on its own, but never combine conflicting channel identities.
+  function rowChannel(row, stamp = messageStamp(row)) {
     const explicit = row.getAttribute("data-msg-channel-id");
-    if (explicit) return explicit;
-    const href = (stamp || messageStamp(row))?.getAttribute("href") || "";
+    const href = stamp?.getAttribute("href") || "";
     const archive = /^(?:https:\/\/(?:[a-z0-9-]+\.)*slack\.com)?\/archives\/([CDG][A-Z0-9]+)\/p\d+(?:[/?#]|$)/i;
-    return archive.exec(href)?.[1]?.toUpperCase() || null;
+    const linked = archive.exec(href)?.[1]?.toUpperCase();
+    return { id: explicit || linked || null, conflict: Boolean(explicit && linked && explicit !== linked) };
   }
 
   function timestampFor(row) {
@@ -156,7 +156,10 @@
         .find(node => node.getAttribute("data-channel-id") === channelId || node.getAttribute("href")?.split(/[?#]/)[0].split("/").includes(channelId));
       nameNode = sidebar?.querySelector('.p-channel_sidebar__name') || sidebar;
     }
-    return { workspace_id: match?.[1] || null, channel_id: channelId, channel_name: clean(nameNode?.textContent) || null, url };
+    // The source identifies the conversation. Do not copy incidental tab state
+    // such as an open thread, a query or a fragment into checkpoints and JSON.
+    const channelURL = `https://app.slack.com/client/${match[1]}/${channelId}`;
+    return { workspace_id: match[1], channel_id: channelId, channel_name: clean(nameNode?.textContent) || null, url: channelURL };
   }
 
   // A URL change can precede React replacing the old channel's message list.
@@ -170,8 +173,8 @@
     const list = findChannelList(doc);
     if (!list || hasLoadingMessages(list)) return false;
     return messageRows(list).every(row => {
-      const id = rowChannelId(row);
-      return !id || id === expected;
+      const { id, conflict } = rowChannel(row);
+      return !conflict && (!id || id === expected);
     });
   }
 
@@ -306,7 +309,12 @@
     const ts = timestampFor(row);
     if (!ts) return null;
     const stamp = messageStamp(row);
-    const channelId = rowChannelId(row, stamp) || context.channel_id || null;
+    const channel = rowChannel(row, stamp);
+    if (channel.conflict) {
+      const fallback = "A message link points to a different channel. Wait for Slack to load and try again.";
+      throw new Error(globalThis.SlackExportI18n?.t("collector_channel_conflict", fallback) || fallback);
+    }
+    const channelId = channel.id || context.channel_id || null;
     let permalink = absoluteURL(stamp?.getAttribute("href"), row.ownerDocument);
     // Build a link only when there is enough observed context to make one.
     if (!permalink && context.workspace_id && channelId) {

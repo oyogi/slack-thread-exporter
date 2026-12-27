@@ -282,7 +282,7 @@ test('regression: an expanded toggle is not clicked again or exported as collaps
 });
 
 test('regression: a later mismatched row retains earlier verified replies from the same capture pass', { timeout: 20000 }, async t => {
-  for (const mismatch of ['channel', 'thread']) {
+  for (const mismatch of ['channel', 'timestamp-channel', 'thread']) {
     const page = await fixturePage({ channelCount: 1, replyCount: 2, staticThreads: true, preopenIndex: 0 });
     t.after(() => page.close());
     await page.evaluate(kind => {
@@ -291,7 +291,8 @@ test('regression: a later mismatched row retains earlier verified replies from t
       else {
         const stamp = row.querySelector('a.c-timestamp');
         const url = new URL(stamp.href);
-        url.searchParams.set('thread_ts', '1796000999.100000');
+        if (kind === 'timestamp-channel') url.pathname = url.pathname.replace('CDEMOQUESTIONS', 'COTHERCHANNEL');
+        else url.searchParams.set('thread_ts', '1796000999.100000');
         stamp.href = url.href;
       }
     }, mismatch);
@@ -300,7 +301,7 @@ test('regression: a later mismatched row retains earlier verified replies from t
     assert.equal(result.threads[0].completeness, 'partial');
     assert.equal(result.threads[0].replies.length, 1, `the accepted reply was lost after a ${mismatch} mismatch`);
     assert.equal(result.threads[0].replies[0].ts, '1796000001.200001');
-    assert.match(result.threads[0].warnings.join(' '), mismatch === 'channel' ? /different channel/i : /different thread/i);
+    assert.match(result.threads[0].warnings.join(' '), mismatch === 'thread' ? /different thread/i : /different channel/i);
   }
 });
 

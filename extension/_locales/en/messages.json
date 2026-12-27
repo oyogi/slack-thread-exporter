@@ -260,6 +260,9 @@
   "collector_unverified_reply": {
     "message": "A reply without verifiable thread membership was skipped while the parent was offscreen."
   },
+  "collector_channel_conflict": {
+    "message": "A message link points to a different channel. Wait for Slack to load and try again."
+  },
   "collector_wrong_channel": {
     "message": "A message from a different channel appeared in the thread."
   },
