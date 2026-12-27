@@ -6,7 +6,7 @@ The extension is plain JavaScript with no compilation step or runtime dependenci
 
 ```bash
 npm ci
-npx playwright install firefox
+npx playwright install firefox chromium
 npm test
 npm run test:ui
 npm run test:spa # synthetic pushState channel switching (Chromium)

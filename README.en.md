@@ -1,39 +1,59 @@
-# Slack Thread Exporter — 1.5.3
+<div align="center">
 
-[Português](README.md)
+# Slack Thread Exporter
 
-A Firefox extension that exports Slack messages with their thread replies to **JSON** for an LLM or further processing. The compact interface follows Firefox's language, with English and Brazilian Portuguese support.
+**Save Slack conversations as JSON with the original message and replies for each thread.**
 
-Requires **Firefox desktop 140+**.
+![Firefox 140+](https://img.shields.io/badge/Firefox-140%2B-ff7139?logo=firefoxbrowser&logoColor=white)
+[![CI](https://github.com/oyogi/slack-thread-exporter/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/oyogi/slack-thread-exporter/actions/workflows/ci.yml)
+[![License MIT](https://img.shields.io/badge/license-MIT-1a5fb4)](LICENSE)
 
-## Install
+[Install](#temporary-installation) · [First export](#first-export) · [JSON examples](#inside-the-json) · [Português](README.md)
 
-1. Download the [source ZIP](https://github.com/oyogi/slack-thread-exporter/archive/refs/heads/main.zip) and extract it.
-2. Open `about:debugging#/runtime/this-firefox`.
-3. Click **Load Temporary Add-on…** and select `extension/manifest.json` inside the extracted folder. A packaged Firefox extension ZIP can be selected directly.
-4. Open a Slack channel and click **Slack Thread Exporter** in Firefox's extensions menu.
+<img src="docs/progress-en.png" width="336" alt="Slack panel in the fictional project-demo channel showing one of four threads collected and two replies">
 
-This temporary installation ends when Firefox restarts. Permanent installation requires Mozilla signing; do not change signature verification settings.
+</div>
 
-## Use
 
-- Choose **1–1,000 parent messages**; the default is **10**. Replies do not count toward that limit.
-- Choose **Latest messages** (default) or **Current position** to start at the visible part of the channel and collect older messages.
-- Follow everything inside the Slack panel, without opening another page. The default wait is **500 ms**, adjustable with a slider.
-- Download a partial result during collection or stop at any time. **Download export** opens **Save As** so you can choose the folder.
+## Temporary installation
 
-The panel detects internal channel navigation without reloading and waits for the new channel to load before collecting. The panel follows channel changes and returns after reloading Slack. Open it once from the extension button; collection never starts automatically. Changing channels during a collection stops it and preserves the partial result. You can use other tabs while the original Slack tab remains open on the same channel.
+1. In **Firefox 140 or later on desktop**, download and extract the [source ZIP](https://github.com/oyogi/slack-thread-exporter/archive/refs/heads/main.zip).
+2. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…** and select `extension/manifest.json` in the extracted folder. If you already have the packaged extension ZIP, select that file directly.
+3. Open a channel on `app.slack.com` and choose **Slack Thread Exporter** from the extensions menu. The panel follows your Firefox language, in English or Brazilian Portuguese.
 
-## Data and limitations
+The temporary installation ends when Firefox restarts. Version 1.5.3 still needs submission and signing by Mozilla for permanent installation. Leave signature verification enabled.
 
-Collection and downloads remain on the device. Only the latest checkpoint is kept in extension-local storage; a new collection replaces it. You can recover it after closing or reloading the Slack tab, but do not rely on recovery after removing or reinstalling the add-on.
+## First export
 
-Site access is limited to `app.slack.com`. The extension does not send exports to GitHub or an LLM and needs no Slack API tokens. It reads what the interface can load, does not download attachments, and identifies incomplete results. See the [privacy policy](PRIVACY.md).
+To export the last ten conversations in a channel, leave **Messages** at **10**, choose **Latest** and click **Collect**. Each parent message counts once, even if it has dozens of replies.
 
-## Development
+<details>
+<summary>See the panel controls for a four-thread export</summary>
 
-See [DEVELOPMENT.md](DEVELOPMENT.md), [test results](VALIDATION.md), and the [Mozilla publication guide](PUBLISHING.md). This version still needs submission and signing by Mozilla. All [examples](examples/) are invented.
+<img src="docs/settings-en.png" width="336" alt="Message count, starting point, structure and adjustable loading delay in the English panel">
 
-## License
+</details>
 
-[MIT](LICENSE) — copyright 2026 Yogi.
+- Choose **1 to 1,000** parent messages. To work back through history from the visible part of the channel, select **Current position**. The loading delay defaults to **500 ms**.
+- You can use other tabs. Keep the source tab open on the same channel. Switching channels, closing the tab or reloading interrupts collection. The panel follows navigation and waits for the new channel to load before you can start again.
+- While collection runs, choose **Download partial export** to save progress. Once it finishes, click **Download export** and pick a folder in **Save As**.
+
+## Inside the JSON
+
+| Structure | What to look for in each thread |
+| --- | --- |
+| Threads | `parent` holds the original message and `replies` contains the responses. |
+| [Questions](examples/example-questions.json) | The first chronological reply becomes `question`. Later replies go into `answers`. |
+| [Reviews](examples/example-reviews.json) | `task` identifies the work and `review_feedback` collects comments without inferring approval. |
+
+The examples use invented data. All three formats preserve the original messages. Check `expected_replies`, `completeness` and `warnings` before analyzing a thread. A missing reply can change which text appears as the question. See the [JSON reference](DEVELOPMENT.md#json-contract).
+
+## Privacy and recovery
+
+Site access is limited to `app.slack.com`. The extension reads what the interface can load. It uses no API tokens, skips attachment downloads and never sends exports to external services or language models. Private browsing is disabled for this extension.
+
+Firefox keeps only the latest collection in extension-local storage. Reopen the panel to recover the last saved progress. Collection starts only when you click **Collect** and replaces the saved data. Download the JSON before starting another collection, restarting the browser or removing the extension.
+
+[Privacy](PRIVACY.md) · [Development](DEVELOPMENT.md) · [Test results](VALIDATION.md) · [Mozilla submission](PUBLISHING.md)
+
+[Contributing](CONTRIBUTING.md) · [Report a bug](https://github.com/oyogi/slack-thread-exporter/issues/new?template=bug.yml) · [Security](SECURITY.md)

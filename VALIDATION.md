@@ -1,6 +1,22 @@
 # Validation — 1.5.3
 
-Validated on 2026-12-07. All fixtures, message text, exports, and screenshots are invented. No authenticated Slack workspace, private HTML, credentials, or real exports were used or packaged.
+## Automated checks on main
+
+The 1.5.3 panel was exercised with invented data on 2026-12-27. [CI](https://github.com/oyogi/slack-thread-exporter/actions/workflows/ci.yml) repeats these checks on pushes to main and pull requests.
+
+| Check | Result |
+| --- | --- |
+| `npm test` with Playwright Firefox | 78 passed, 1 optional local HTML fixture skipped |
+| `npm run test:ui` | 14 passed across English and Brazilian Portuguese, including simulated storage failures |
+| `npm run test:spa` | Chromium exported two synthetic channels after in-page navigation |
+| `npm run lint` | No errors. One compatibility warning for Firefox for Android versions below 142. This add-on targets desktop Firefox. |
+| `npm run build` | Firefox, source and submission archives built and checked |
+
+This run did not exercise an authenticated Slack workspace, the native desktop toolbar or Mozilla's submission validator. The results below describe earlier runs.
+
+## Release review on 2026-12-07
+
+All fixtures, message text, exports, and screenshots are invented. No authenticated Slack workspace, private HTML, credentials, or real exports were used or packaged.
 
 ## Additional checks in 1.5.3
 

@@ -17,6 +17,12 @@ def source_files():
     """Use the reviewed Git index when present; exclude generated/user files."""
     allowed_roots = {"extension", "tests", "scripts", "examples", "publishing"}
     allowed_top = {".gitignore", "README.md", "README.en.md", "LICENSE", "DEVELOPMENT.md", "VALIDATION.md", "CHANGELOG.md", "PRIVACY.md", "PUBLISHING.md", "package.json", "package-lock.json"}
+    # Keep the source archive's README links usable without including arbitrary captures.
+    allowed_top.update({
+        "CONTRIBUTING.md", "SECURITY.md",
+        "docs/settings-en.png", "docs/progress-en.png",
+        "docs/settings-pt_BR.png", "docs/progress-pt_BR.png",
+    })
     allowed_suffixes = {".js", ".cjs", ".py", ".svg", ".png", ".json", ".md", ".txt"}
     if (ROOT / ".git").exists():
         names = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
