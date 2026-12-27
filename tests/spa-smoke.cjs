@@ -1,6 +1,6 @@
 'use strict';
-// Synthetic SPA integration. Runs on about:blank so no Slack workspace or
-// network access is required. A test-only location adapter simulates pushState.
+// Synthetic SPA integration. Intercept the entire page locally so the panel
+// uses the real History API and the secure context required by crypto.randomUUID.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -15,8 +15,10 @@ async function main() {
   });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   try {
-    await page.goto('about:blank');
-    await page.setContent('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>');
+    await page.route('**/*', route => route.request().isNavigationRequest()
+      ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>' })
+      : route.abort());
+    await page.goto('https://app.slack.com/client/TEXAMPLE/CDEMOQUESTIONS');
     const catalog = JSON.parse(fs.readFileSync(path.join(extension, '_locales/en/messages.json'), 'utf8'));
     await page.evaluate(catalog => {
       const listeners = [];
@@ -24,14 +26,6 @@ async function main() {
       const layouts = { 'slackExportLayout:TEXAMPLE:CDEMOQUESTIONS': 'questions' };
       globalThis.syntheticRecords = records;
       globalThis.__SlackExportPageId = 'invented-bootstrap-page';
-      globalThis.testSlackLocation = { href: 'https://app.slack.com/client/TEXAMPLE/CDEMOQUESTIONS', pathname: '/client/TEXAMPLE/CDEMOQUESTIONS' };
-      function move(url) {
-        const next = new URL(url, testSlackLocation.href);
-        testSlackLocation.href = next.href;
-        testSlackLocation.pathname = next.pathname;
-      }
-      history.pushState = (_state, _title, url) => move(url);
-      history.replaceState = (_state, _title, url) => move(url);
       const attach = Element.prototype.attachShadow;
       Element.prototype.attachShadow = function(options) { return attach.call(this, { ...options, mode: 'open' }); };
       window.browser = {
@@ -72,10 +66,7 @@ async function main() {
     }, catalog);
     await page.evaluate(installSlackFixture, { channelId: 'CDEMOQUESTIONS', channelCount: 2, replyCount: 1 });
     for (const file of ['bootstrap.js', 'i18n.js', 'dom.js', 'export.js', 'collector.js', 'checkpoints.js', 'jobs.js', 'panel.js']) {
-      const source = fs.readFileSync(path.join(extension, file), 'utf8');
-      // Only in tests: the real content scripts run at app.slack.com and use
-      // the real Location object. No network traffic or pages from Slack here.
-      await page.addScriptTag({ content: `(() => { const location = globalThis.testSlackLocation;\n${source}\n})();` });
+      await page.addScriptTag({ path: path.join(extension, file) });
     }
     const root = '#slack-thread-exporter-panel';
     const start = page.locator(`${root} #start`);
@@ -98,7 +89,7 @@ async function main() {
     await page.locator(`${root} #count`).fill('1');
     await page.locator(`${root} #position-current`).check();
     await start.click();
-    await page.locator(`${root} #downloads`).waitFor({ state: 'visible', timeout: 20000 });
+    await page.waitForFunction(() => window.syntheticRecords.saved?.id === 'invented-run-1', null, { timeout: 20000 });
     await page.locator(`${root} #json`).click();
     await page.waitForFunction(() => syntheticRecords.downloads.length === 1);
     let exports = await page.evaluate(() => syntheticRecords.downloads.map(item => JSON.parse(item.text)));
@@ -115,7 +106,7 @@ async function main() {
     await page.locator(`${root} #new-collection`).click();
     await start.click();
     await page.waitForFunction(() => window.syntheticRecords.previous.length === 2);
-    await page.waitForFunction(() => window.syntheticRecords.saved?.id === 'invented-run-2', { timeout: 20000 });
+    await page.waitForFunction(() => window.syntheticRecords.saved?.id === 'invented-run-2', null, { timeout: 20000 });
     await page.locator(`${root} #json`).click();
     await page.waitForFunction(() => syntheticRecords.downloads.length === 2);
     exports = await page.evaluate(() => syntheticRecords.downloads.map(item => JSON.parse(item.text)));

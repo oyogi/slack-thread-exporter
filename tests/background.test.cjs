@@ -49,7 +49,11 @@ function harness(saved = {}) {
       async set(value) { state.writes.push(structuredClone(value)); if (state.failSave) throw new Error("Quota"); Object.assign(state.saved, structuredClone(value)); },
       async remove(key) { delete state.saved[key]; }
     } },
-    action: { onClicked: event(), async setBadgeText(value) { state.badges.push(value); }, async setTitle(value) { state.titles.push(value); } },
+    action: {
+      onClicked: event(),
+      async setBadgeText(value) { state.badges.push(structuredClone(value)); },
+      async setTitle(value) { state.titles.push(structuredClone(value)); },
+    },
     tabs: {
       onRemoved: event(), onUpdated: event(),
       async get(id) { if (!tabs.has(id)) throw new Error("No tab"); return structuredClone(tabs.get(id)); },

@@ -387,6 +387,8 @@ def download(driver, shadow, downloads):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--firefox", default=os.environ.get("FIREFOX_PATH"))
+    parser.add_argument("--headed", action="store_true", help="Show Firefox on the current desktop.")
+    parser.add_argument("--addon", type=Path, help="Install this packaged ZIP instead of zipping extension/ for the test.")
     parser.add_argument("--locale", choices=LOCALIZED, default="en-US",
                         help="Expected native Firefox UI locale; install that distribution or language pack first.")
     parser.add_argument("--screenshots", help="Optional directory for synthetic-data screenshots at 1280 × 800.")
@@ -430,7 +432,7 @@ def main():
         log = (folder / "firefox.log").open("w")
         # Firefox 159 replaced the command-line flag. Keep both for older ESR builds.
         process = subprocess.Popen(
-            [binary, "-headless", "-no-remote", "-profile", str(profile), "-marionette",
+            [binary, *([] if args.headed else ["-headless"]), "-no-remote", "-profile", str(profile), "-marionette",
              "--remote-allow-system-access", "about:blank"],
             stdout=log, stderr=log,
             env={**os.environ, "MOZ_HEADLESS_WIDTH": "1440", "MOZ_HEADLESS_HEIGHT": "1000",
@@ -465,16 +467,20 @@ def main():
                 "Use the matching Firefox distribution or installed language pack."
             )
             localized = LOCALIZED[args.locale]
-            addon = folder / "extension.zip"
-            with zipfile.ZipFile(addon, "w", zipfile.ZIP_DEFLATED) as archive:
-                for file in (ROOT / "extension").rglob("*"):
-                    if file.is_file():
-                        archive.write(file, file.relative_to(ROOT / "extension"))
+            addon = args.addon.resolve() if args.addon else folder / "extension.zip"
+            if not args.addon:
+                with zipfile.ZipFile(addon, "w", zipfile.ZIP_DEFLATED) as archive:
+                    for file in (ROOT / "extension").rglob("*"):
+                        if file.is_file():
+                            archive.write(file, file.relative_to(ROOT / "extension"))
             with zipfile.ZipFile(addon) as archive:
                 installed_manifest = json.loads(archive.read("manifest.json"))
             assert "activeTab" not in installed_manifest["permissions"]
             assert installed_manifest["host_permissions"] == ["https://app.slack.com/*"]
             assert Addons(driver).install(str(addon), temp=True) == ADDON_ID
+            if args.headed:
+                assert not chrome(driver, "return Services.appinfo.isHeadless;"), "Firefox is running headless."
+            print(f"Firefox {native_locale}: {addon.name} v{installed_manifest['version']} (headed={args.headed})", flush=True)
             viewport(driver)
             driver.navigate(URL)
             wait_for(lambda: driver.find_element(By.CSS_SELECTOR, '.p-message_pane [data-qa="message_container"]'))
