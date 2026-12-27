@@ -19,12 +19,6 @@ MOCK = r"""({catalog, locale, icon}) => {
     count: 10, position: 'latest', mode: 'threads', delayMs: 500, minimized: false
   }};
   window.__SlackExportPageId = 'demo-document';
-  window.testSlackLocation = { href: 'https://app.slack.com/client/TEXAMPLE/CDEMO',
-    pathname: '/client/TEXAMPLE/CDEMO' };
-  const move = url => { const next = new URL(url, testSlackLocation.href);
-    testSlackLocation.href = next.href; testSlackLocation.pathname = next.pathname; };
-  history.pushState = (_state, _title, url) => move(url);
-  history.replaceState = (_state, _title, url) => move(url);
   const attach = Element.prototype.attachShadow;
   Element.prototype.attachShadow = function(options) {
     return attach.call(this, { ...options, mode: 'open' });
@@ -134,16 +128,17 @@ def main():
     icon = "data:image/svg+xml;base64," + base64.b64encode(
         (EXTENSION / "icons/icon.svg").read_bytes()).decode()
     with sync_playwright() as playwright:
-        options = {"headless": True, "args": ["--no-sandbox"]}
         if os.environ.get("CHROMIUM_PATH"):
-            options["executable_path"] = os.environ["CHROMIUM_PATH"]
-        browser = playwright.chromium.launch(**options)
+            browser = playwright.chromium.launch(executable_path=os.environ["CHROMIUM_PATH"])
+        else:
+            browser = playwright.firefox.launch()
         try:
             for language, locale, theme in (("en", "en-US", "light"), ("pt_BR", "pt-BR", "dark")):
                 page = browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme=theme)
-                page.route("**/*", lambda route: route.abort())
-                page.goto("about:blank")
-                page.set_content('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>')
+                page.route("**/*", lambda route: route.fulfill(content_type="text/html",
+                    body='<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>')
+                    if route.request.is_navigation_request() else route.abort())
+                page.goto("https://app.slack.com/client/TEXAMPLE/CDEMO")
                 catalog = json.loads((EXTENSION / "_locales" / language / "messages.json").read_text())
                 page.evaluate(MOCK, {"catalog": catalog, "locale": locale, "icon": icon})
                 page.add_script_tag(content=fixture)
@@ -152,8 +147,7 @@ def main():
                 page.add_style_tag(content=FIXTURE_STYLE)
                 page.evaluate("fixture.channelScroller.scrollTop=fixture.channelScroller.scrollHeight")
                 for name in SCRIPTS:
-                    page.add_script_tag(content="(() => { const location = globalThis.testSlackLocation;\n" +
-                                        (EXTENSION / name).read_text() + "\n})();")
+                    page.add_script_tag(path=EXTENSION / name)
                 panel = page.locator("#slack-thread-exporter-panel")
                 page.wait_for_function("!document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#start').disabled")
                 assert panel.evaluate("host => host.style.colorScheme") == theme
@@ -169,7 +163,7 @@ def main():
                     panel.locator("#position-current").check()
                     panel.locator("#start").click()
                     panel.locator("#downloads").wait_for(state="visible", timeout=20000)
-                    page.wait_for_function("document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#summary').textContent.includes('2 respostas')", timeout=15000)
+                    page.wait_for_function("document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#summary').textContent.includes('4 respostas')", timeout=15000)
                     page.evaluate("document.querySelector('[data-qa=close_flexpane]')?.replaceChildren('Fechar')")
                     name = "02-partial-pt-BR.png"
                 page.screenshot(path=str(ASSETS / name), animations="disabled")

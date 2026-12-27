@@ -29,7 +29,14 @@ FIREFOX_PATH=/path/to/english/firefox python3 tests/entry-smoke.py --locale en-U
 FIREFOX_PATH=/path/to/portuguese/firefox python3 tests/entry-smoke.py --locale pt-BR
 ```
 
-Playwright's patched Firefox changes background-tab visibility, so the entry test rejects it. Component tests may still use it. See [VALIDATION.md](VALIDATION.md) for results and what has not been verified, including the authenticated Slack workspace and the native OS chooser.
+To verify the upload artifact in a visible Firefox window, run this from a graphical session with the matching Firefox distribution. The test normally runs headlessly and packages the working tree. With `--addon` it installs the selected ZIP directly.
+
+```bash
+npm run build
+FIREFOX_PATH=/path/to/portuguese/firefox npm run test:entry -- --headed --locale pt-BR --addon dist/slack-thread-exporter-firefox-v1.6.2.zip --screenshots test-artifacts/pt-BR
+```
+
+Playwright's patched Firefox changes background-tab visibility, so the entry test rejects it. Component tests may still use it. See [VALIDATION.md](VALIDATION.md) for results, including the separate OS file chooser check. The synthetic tests cannot verify an authenticated Slack workspace.
 
 ## Architecture
 
@@ -66,6 +73,8 @@ Layout overrides use one Firefox local-storage key per workspace/channel pair. R
 Question mode uses the first chronological reply as the structured question, with subsequent replies as answers or discussion. If a thread is incomplete, these roles are provisional; a missing question stays `null`. Review mode retains all feedback without inferring approval. Role fields repeat the captured messages for convenient consumption rather than representing additional messages.
 
 Keep timestamps as exact strings, preserve original message text, and retain completeness warnings. A thread's parent or reply permalink must establish membership before attaching replies. Interface language must not change JSON field names or translate Slack text. The [example exports](examples/) demonstrate both configured layouts with invented content.
+
+For new collections, `source.url` contains the canonical workspace/channel address. Do not include the tab's query parameters, hash or open thread path. Message permalinks keep their own thread information. If the channel ID in a message's timestamp link conflicts with the row attribute, keep Collect disabled until Slack finishes replacing the rows. A conflict during collection interrupts the affected data and retains verified content.
 
 ## Local recovery
 

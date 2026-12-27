@@ -10,16 +10,16 @@ Export Slack messages and their thread replies to local JSON. Choose a message c
 
 ## Description
 
-Turn Slack conversations into structured JSON for your own analysis. Choose 1–1,000 parent messages; their thread replies are included without counting toward that limit.
+Turn Slack conversations into structured JSON for your own analysis. Choose 1–1,000 parent messages. Thread replies do not count toward that limit.
 
 - Start from the latest messages or your current position.
 - Follow progress, stop collection, and download a partial result in the same Slack panel.
 - Switch channels without reopening the panel. Changing channels during collection stops the current run and preserves the partial export.
 - Recover the latest saved export after a tab reload.
-- Set the message count with a slider or exact numeric input; adjust the loading interval (500 ms by default).
+- Use the slider, step buttons or numeric input to choose a count. Adjust the loading interval (500 ms by default).
 - Use English or Brazilian Portuguese, based on your Firefox language.
 
-The panel sits against the page's top and right edges. It follows Firefox's light or dark theme and supports keyboard navigation. Collection starts only when you ask it to.
+The panel sits at the top right of the page and supports keyboard navigation. It matches the conversation's light or dark background, falling back to your Firefox preference. Collection starts only when you ask it to.
 
 **Local processing.** No Slack API app, token, exporter account, or remote service is required. Your exports and the latest checkpoint stay on your device. The extension does not send messages to its developer, GitHub, or an LLM. Downloaded files are yours to use or share separately.
 
@@ -33,7 +33,7 @@ This is an independent extension, not affiliated with or endorsed by Slack or Sa
 
 - Homepage: https://github.com/oyogi/slack-thread-exporter
 - Support: https://github.com/oyogi/slack-thread-exporter/issues
-- Privacy: https://github.com/oyogi/slack-thread-exporter/blob/main/PRIVACY.md
+- Privacy policy for the AMO field — use the English section of the bundled PRIVACY.md for this version.
 - License: MIT
 
 ## Screenshot captions

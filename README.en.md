@@ -2,7 +2,7 @@
 
 [Português](README.md)
 
-A Firefox extension that exports Slack messages with their thread replies to **JSON** for an LLM or further processing. The compact interface follows Firefox's language, with English and Brazilian Portuguese support.
+A Firefox extension that exports Slack messages and thread replies to **JSON** for local analysis. The compact interface follows Firefox's language, with English and Brazilian Portuguese support.
 
 Requires **Firefox desktop 140+**.
 

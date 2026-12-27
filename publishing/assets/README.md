@@ -2,7 +2,7 @@
 
 The icon pairs a plum speech bubble with three message lines and a green download arrow. Firefox loads `extension/icons/icon.svg` for the toolbar and panel. The 32, 64 and 128 pixel PNGs use the same artwork for the listing.
 
-Generate both 1280 × 800 screenshots for the submitted version. The script renders the production panel with invented messages in a local Chromium fixture and mocks extension transport.
+Generate both 1280 × 800 screenshots for the submitted version. The script renders the production panel with invented messages in Playwright Firefox and mocks extension transport.
 
 - `01-controls-en.png`: English light theme, message slider and exact count, position, structure, and delay.
 - `02-partial-pt-BR.png`: Brazilian Portuguese dark theme, live collection progress and partial download.
@@ -11,7 +11,7 @@ Generated screenshots are included in the AMO kit rather than tracked in Git. To
 
 ```bash
 python3 -m pip install playwright
-python3 -m playwright install chromium
+python3 -m playwright install firefox
 python3 scripts/capture-listing.py
 python3 scripts/package.py
 ```

@@ -1,6 +1,6 @@
 # Publicar no Firefox Add-ons (AMO)
 
-A candidata 1.6.2 usa a mesma identidade da extensão. Antes de concluir, forneça um acesso de teste aos revisores e valide a candidata no Firefox de desktop. **Este repositório não comprova publicação, assinatura ou aprovação da Mozilla.** O upload precisa ser feito pela conta Mozilla do mantenedor. O GitHub continua separado da extensão.
+A candidata 1.6.2 usa a mesma identidade da extensão. O ZIP passou pelos testes no Firefox de desktop em português e inglês, com conversas fictícias. Antes de concluir, valide a integração com o Slack em um workspace de demonstração e forneça acesso privado aos revisores. **Este repositório não comprova publicação, assinatura ou aprovação da Mozilla.** O upload precisa ser feito pela conta Mozilla do mantenedor. O GitHub continua separado da extensão.
 
 ## Pacotes
 
@@ -10,7 +10,7 @@ Execute `npm run build` depois de revisar e adicionar os arquivos ao Git. Para g
 | --- | --- |
 | `slack-thread-exporter-firefox-v1.6.2.zip` | Pacote para o envio à Mozilla. Contém o manifesto na raiz, os arquivos de execução e a licença. |
 | `slack-thread-exporter-source-v1.6.2.zip` | Fonte legível, testes, documentação e instruções de reprodução. |
-| `slack-thread-exporter-amo-v1.6.2.zip` | Kit de revisão com os dois ZIPs, textos para a loja, política de privacidade, notas e ícones. Gere capturas atuais no Firefox antes de enviar. Use somente o pacote do Firefox no formulário da Mozilla. |
+| `slack-thread-exporter-amo-v1.6.2.zip` | Kit de revisão com os dois ZIPs, textos para a loja, política de privacidade, notas e ícones. Confira as duas capturas do Firefox antes de enviar. Use somente o pacote do Firefox no formulário da Mozilla. |
 
 O JavaScript é entregue como fonte legível, sem compilação, minificação ou dependências de execução. O empacotamento só comprime os arquivos revisados. O ZIP usa metadados estáveis; os mesmos arquivos produzem os mesmos bytes com a mesma versão do Python/zlib.
 
@@ -31,7 +31,7 @@ O ID mudou na versão **1.5.0** em relação às instalações temporárias anti
 3. Envie **`slack-thread-exporter-firefox-v1.6.2.zip`**. Selecione Firefox de desktop. Android não é declarado nesta versão.
 4. Revise o resultado do validador do AMO. O resultado local de `web-ext lint` não substitui a validação e revisão da Mozilla.
 5. Preencha a página usando [inglês](publishing/listing.en.md) e [português](publishing/listing.pt-BR.md). Os resumos ficam abaixo de 250 caracteres. Categoria sugerida: **Other / Outros**, se disponível na lista atual.
-6. Use a licença MIT, a [política de privacidade](PRIVACY.md) e as [notas para revisores](publishing/reviewer-notes.md). As políticas AMO exigem informações e credenciais de teste quando o funcionamento depende de login. Acrescente os dados de acesso do workspace de demonstração somente no campo privado **Notes for Reviewers**, nunca no GitHub ou nos ZIPs. Não use sua conta pessoal.
+6. Use a licença MIT, a [política de privacidade](PRIVACY.md) e as [notas para revisores](publishing/reviewer-notes.md). Confira se a política corresponde à 1.6.2 antes de usar um endereço público. As políticas AMO exigem informações e credenciais de teste quando o funcionamento depende de login. Acrescente os dados de acesso do workspace de demonstração somente no campo privado **Notes for Reviewers**, nunca no GitHub ou nos ZIPs. Não use sua conta pessoal.
 7. Envie o ícone PNG de `publishing/assets/` e as capturas fictícias indicadas nos textos da página. Revise a prévia da página antes de concluir a submissão.
 8. Acompanhe o Developer Hub. Só anuncie instalação permanente e publique um link AMO depois de confirmar a página, o ID, a versão e o arquivo assinado fornecido pela Mozilla.
 

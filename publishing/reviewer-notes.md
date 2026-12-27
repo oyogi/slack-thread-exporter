@@ -6,7 +6,7 @@ This extension exports Slack parent messages and their thread replies to local J
 
 The add-on is an independent project. It does not impersonate Slack or use Slack's logo. Its public repository contains only extension code, documentation, tooling, and invented test data.
 
-Normal use requires a Slack login and a channel with test messages and thread replies. The maintainer must append access details for a dedicated demonstration account/workspace in the private AMO reviewer field before submission. No credentials belong in this public file or ZIPs. An offline automated fixture is also available for reproducible checks; it supplements, not replaces, authenticated testing.
+Normal use requires a Slack login and a channel with test messages and thread replies. The maintainer must append access details for a dedicated demonstration account/workspace in the private AMO reviewer field before submission. No credentials belong in this public file or ZIPs. The offline fixture offers additional reproducible checks.
 
 ## Manual check
 
@@ -40,15 +40,16 @@ Changing the source channel during collection stops the run and keeps the saved 
 
 ## Source and reproduction
 
-The source repository is https://github.com/oyogi/slack-thread-exporter. The submitted extension is plain, readable JavaScript with no build transform, minification, obfuscation, bundler, or runtime dependency. npm dependencies are development/test tools only, pinned by package-lock.json. `python3 scripts/package.py` creates the ZIP by copying reviewed files; Python 3.9+ is required.
+The project repository is https://github.com/oyogi/slack-thread-exporter. Use the matching 1.6.2 source archive to reproduce this package. The submitted extension is plain, readable JavaScript with no build transform, minification, obfuscation, bundler, or runtime dependency. npm dependencies are development/test tools only, pinned by package-lock.json. `python3 scripts/package.py` creates the ZIP by copying reviewed files; Python 3.9+ is required.
 
 After extracting the source ZIP, the runtime package can be rebuilt offline with `python3 scripts/package.py`. For the development tests (optional):
 
 ```bash
 npm ci
-npx playwright install firefox
+npx playwright install firefox chromium
 npm test
 npm run test:ui
+npm run test:spa
 npm run lint
 npm run build
 ```

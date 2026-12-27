@@ -2,7 +2,33 @@
 
 ## 1.6.2 release candidate
 
-Reviewed against commit `a8f0c790c7dc94c3137a8f58dd1c68da27cecbcc`. All current checks use invented data.
+The recovered source was based on GitHub revision `a8f0c79`. The reviewed runtime is at `c231025`. All tests use invented Slack data. The final unsigned Firefox ZIP has SHA-256 `bb9bf1889e9f4f787d6242ac1ee530624681e84904f629e7ed0ffc2b398c2e8b` with Python 3.12.14 and zlib 1.3.2.
+
+| Check | Observed result |
+| --- | --- |
+| Recovered offline demo | All 9 cases passed in desktop Firefox. The standalone HTML exercises the original embedded collector. |
+| `npm test` | 97 passed, 0 failed. Only the optional private Slack HTML test was skipped. Browser cases ran in Playwright Firefox 153.0. |
+| `npm run test:ui` | All 14 Firefox scenarios passed, seven per language, including keyboard navigation, small displays, dark mode, failed saves and recovery. |
+| `npm run test:spa` | Chromium switched channels and exported both layouts with no reload. A locally fulfilled HTTPS document exercised the real History API and download receipts. |
+| `npm run test:entry` with `--headed --addon` | Mozilla Firefox 153.9.0 ESR on Linux, in both pt-BR and en-US. The packaged ZIP was installed temporarily in separate profiles. The real toolbar action, native localization, tab visibility, reload recovery, settings, Stop and Clear passed. The extension opened no tabs. |
+| Downloads | Each native run wrote and parsed four real files using the test picker. These covered a complete export, live partial, manual stop and interrupted recovery. |
+| Separate OS interaction | During review, the Linux Save As dialog saved one JSON file per channel in a two-channel test. Each file contained two parents and four replies. Source IDs, message IDs and permalinks matched the selected channel. Show in folder selected the first file in Thunar. This preceded the final warning-retention fix. |
+| `web-ext lint` 10.9.0 | 0 errors, 0 notices and 1 compatibility warning. Android introduced the data consent key in 142. This version targets desktop Firefox 140+ only. |
+| Packaging | The runtime ZIP contains the manifest at its root, readable extension files and the MIT license. The submission kit includes two 1280 × 800 Playwright Firefox screenshots of the production panel on an invented conversation. |
+
+### Corrections verified
+
+- Conflicting row and timestamp channel IDs block the start of collection. A conflict during a thread read preserves verified replies and marks the thread partial. New source URLs omit query, fragment and thread-view details. The original message links keep their own thread data.
+- Preference warnings survive starting a run, even if the storage error is received before Collect. A rejected replacement keeps the prior export and its save warning.
+- Tests now clone toolbar arguments across Node VM contexts and supply a secure local document for SPA downloads. The native harness accepts a specific ZIP and a graphical session. See [DEVELOPMENT.md](DEVELOPMENT.md) for reproduction.
+
+### Remaining coverage
+
+The test environment served Slack-like pages locally and blocked external traffic to Slack. It cannot verify current authenticated Slack markup or a reviewer account. The maintainer must arrange access to a dedicated demonstration workspace through the private AMO reviewer field. These checks do not establish AMO validation, signing or publication. Screen-reader speech, other operating systems and the oldest supported Firefox version were not tested.
+
+## Earlier 1.6.2 preparation
+
+The following results were recorded with the recovered source before native browser testing.
 
 | Check | Result |
 | --- | --- |
@@ -12,9 +38,6 @@ Reviewed against commit `a8f0c790c7dc94c3137a8f58dd1c68da27cecbcc`. All current 
 | Navigation and loading | The 24 parser and collector runs covered three conversation types across eight scenarios each. These included switching channels, stopping, requesting 1,000 parents from a 12-message fixture, both structured layouts and a 45-reply thread. Isolated cases covered old timestamp links during channel switches, quoted links, skipped authors, delayed and stuck placeholders, and an empty channel. |
 | Package and source | JavaScript parsed, both catalogs and placeholders agreed, and the root package, lockfile and manifest versions matched. Both old channel identifiers were absent from the candidate. ZIP entries were unpacked and checked against the reviewed inputs. |
 | Accessibility | Text/background token pairs exceeded 4.5:1 in both palettes. The focus, input border and progress bar colors exceeded 3:1 against their adjacent backgrounds. The packaged SVG has matching 32, 64 and 128 px artwork. |
-| Browser verification still required | The current session had no Firefox, Node CLI or workstation attached. The 1.6.2 toolbar, Playwright UI and SPA suites, Mozilla lint, screen-reader output, live Slack and AMO signing were not exercised here. |
-
-Run `npm ci`, `npm test`, `npm run lint`, `npm run test:ui`, `npm run test:spa` and `npm run test:entry` with the dependencies described in [DEVELOPMENT.md](DEVELOPMENT.md). Install the candidate ZIP temporarily in Firefox and collect from two demonstration channels before submitting. Browser screenshots from an older version do not document this panel.
 
 ## Historical validation — 1.5.3
 
@@ -100,7 +123,7 @@ This release is prepared for **desktop Firefox only**. Select only desktop platf
 
 Packaging includes only allowlisted project files. Runtime and source ZIP entries are checked against the final Git tree, the manifest sits at the root of the runtime ZIP, and repeated builds produce matching SHA-256 values. Listing screenshots contain only the synthetic native-test conversation. See [PUBLISHING.md](PUBLISHING.md) for the submission kit and owner steps.
 
-## What was not verified
+## Historical limitations in 1.5.1
 
 - The user's authenticated Slack workspace and the current real Slack DOM. Long real-world runs, loading limits, and tab suspension under memory pressure still need a live workspace check.
 - The operating system's actual Save As dialog. Firefox's download request and completed files were verified with the test picker.
