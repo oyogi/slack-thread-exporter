@@ -1,4 +1,22 @@
-# Validation — 1.5.3
+# Validation
+
+## 1.6.2 release candidate
+
+Reviewed against commit `a8f0c790c7dc94c3137a8f58dd1c68da27cecbcc`. All current checks use invented data.
+
+| Check | Result |
+| --- | --- |
+| Format, source identity, collector, background, checkpoints, polling and localization | 73 regression cases passed in a hosted V8 runtime with in-memory filesystem, test and browser API adapters. The production scripts and test assertions were used. |
+| Toolbar through download | Twelve synthetic runs combined three Slack route types (channel, private group and direct conversation in distinct test workspaces), two starting points and two languages. Each used the toolbar handler, keyboard minimize and reopen, theme change, live download, stop, reopen setup, complete download and clear. Every run checked the source, two replies, partial suffix, Save As request, badge, saved state, step buttons, JSON Blob contents and scoped folder action. A DOM adapter supplied rows. These checks cannot establish compatibility with Slack's current markup or verify writes to disk. |
+| Preview fixtures | The packaged parser, collector and JSON formatter processed the demonstration's virtualized rows in an in-memory DOM adapter. In each of three conversations, Latest returned the ten expected parents and eight replies. Current position returned four specific parents and three replies. Each message's text, author and reply membership matched the invented input. Timers were accelerated. |
+| Navigation and loading | The 24 parser and collector runs covered three conversation types across eight scenarios each. These included switching channels, stopping, requesting 1,000 parents from a 12-message fixture, both structured layouts and a 45-reply thread. Isolated cases covered old timestamp links during channel switches, quoted links, skipped authors, delayed and stuck placeholders, and an empty channel. |
+| Package and source | JavaScript parsed, both catalogs and placeholders agreed, and the root package, lockfile and manifest versions matched. Both old channel identifiers were absent from the candidate. ZIP entries were unpacked and checked against the reviewed inputs. |
+| Accessibility | Text/background token pairs exceeded 4.5:1 in both palettes. The focus, input border and progress bar colors exceeded 3:1 against their adjacent backgrounds. The packaged SVG has matching 32, 64 and 128 px artwork. |
+| Browser verification still required | The current session had no Firefox, Node CLI or workstation attached. The 1.6.2 toolbar, Playwright UI and SPA suites, Mozilla lint, screen-reader output, live Slack and AMO signing were not exercised here. |
+
+Run `npm ci`, `npm test`, `npm run lint`, `npm run test:ui`, `npm run test:spa` and `npm run test:entry` with the dependencies described in [DEVELOPMENT.md](DEVELOPMENT.md). Install the candidate ZIP temporarily in Firefox and collect from two demonstration channels before submitting. Browser screenshots from an older version do not document this panel.
+
+## Historical validation — 1.5.3
 
 Validated on 2026-12-07. All fixtures, message text, exports, and screenshots are invented. No authenticated Slack workspace, private HTML, credentials, or real exports were used or packaged.
 

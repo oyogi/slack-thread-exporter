@@ -2,6 +2,7 @@
 (() => {
   "use strict";
 
+  const channelRoute = /^https:\/\/app\.slack\.com\/client\/([A-Z0-9]+)\/([CDG][A-Z0-9]+)(?:[/?#]|$)/;
   const SELECTORS = Object.freeze({
     message: '[data-qa="message_container"]',
     channelList: '.p-message_pane .c-message_list',
@@ -63,6 +64,16 @@
     const outsideBody = node => !node.closest(SELECTORS.body);
     return selectAll(row, 'a.c-timestamp[href]').find(outsideBody) ||
       selectAll(row, 'a[href*="/archives/"][href*="/p"]').find(outsideBody);
+  }
+
+  // Slack can recycle a row without data-msg-channel-id during navigation.
+  // Only the row's own Slack timestamp can stand in for that attribute.
+  function rowChannelId(row, stamp) {
+    const explicit = row.getAttribute("data-msg-channel-id");
+    if (explicit) return explicit;
+    const href = (stamp || messageStamp(row))?.getAttribute("href") || "";
+    const archive = /^(?:https:\/\/(?:[a-z0-9-]+\.)*slack\.com)?\/archives\/([CDG][A-Z0-9]+)\/p\d+(?:[/?#]|$)/i;
+    return archive.exec(href)?.[1]?.toUpperCase() || null;
   }
 
   function timestampFor(row) {
@@ -135,15 +146,14 @@
 
   function channelContext(doc = document, locationLike = doc.location) {
     const url = String(locationLike?.href || locationLike || "");
-    const match = url.match(/\/client\/([A-Z0-9]+)\/([CDG][A-Z0-9]+)/i);
-    const list = findChannelList(doc);
-    const observedChannel = messageRows(list)[0]?.getAttribute("data-msg-channel-id");
-    const channelId = match?.[2] || observedChannel || null;
+    const match = channelRoute.exec(url);
+    if (!match) return { workspace_id: null, channel_id: null, channel_name: null, url };
+    const channelId = match[2];
     let nameNode = visibleFirst(selectAll(doc, '[data-qa="channel_name"]'));
     if (!nameNode) nameNode = visibleFirst(selectAll(doc, '[data-qa="channel_name_button"]'));
     if (!nameNode && channelId) {
       const sidebar = selectAll(doc, '[data-qa="channel-sidebar-channel"]')
-        .find(node => node.getAttribute("data-channel-id") === channelId || node.getAttribute("href")?.includes(channelId));
+        .find(node => node.getAttribute("data-channel-id") === channelId || node.getAttribute("href")?.split(/[?#]/)[0].split("/").includes(channelId));
       nameNode = sidebar?.querySelector('.p-channel_sidebar__name') || sidebar;
     }
     return { workspace_id: match?.[1] || null, channel_id: channelId, channel_name: clean(nameNode?.textContent) || null, url };
@@ -152,16 +162,17 @@
   // A URL change can precede React replacing the old channel's message list.
   // In that gap, reading the old list would silently export the wrong channel.
   function channelReady(doc = document, locationLike = doc.location) {
-    const route = String(locationLike?.href || locationLike || "").match(/\/client\/([A-Z0-9]+)\/([CDG][A-Z0-9]+)/i);
+    const route = channelRoute.exec(String(locationLike?.href || locationLike || ""));
     if (!route) return false;
     const expected = route[2];
     const selected = doc.querySelector('[data-qa="channel-sidebar"]')?.getAttribute('data-qa-channel-sidebar-selected-item-id');
     if (selected && /^[CDG][A-Z0-9]+$/i.test(selected) && selected !== expected) return false;
     const list = findChannelList(doc);
     if (!list || hasLoadingMessages(list)) return false;
-    const ids = messageRows(list).map(row => row.getAttribute("data-msg-channel-id")).filter(Boolean);
-    if (ids.some(id => id !== expected)) return false;
-    return true;
+    return messageRows(list).every(row => {
+      const id = rowChannelId(row);
+      return !id || id === expected;
+    });
   }
 
   function textFromNode(root) {
@@ -294,8 +305,8 @@
     if (row.getAttribute("data-qa-placeholder") === "true") return null;
     const ts = timestampFor(row);
     if (!ts) return null;
-    const channelId = row.getAttribute("data-msg-channel-id") || context.channel_id || null;
     const stamp = messageStamp(row);
+    const channelId = rowChannelId(row, stamp) || context.channel_id || null;
     let permalink = absoluteURL(stamp?.getAttribute("href"), row.ownerDocument);
     // Build a link only when there is enough observed context to make one.
     if (!permalink && context.workspace_id && channelId) {
@@ -344,7 +355,7 @@
     const rows = messageRows(panel);
     const referenced = new Set();
     for (const row of rows) {
-      const href = row.querySelector('a.c-timestamp[href]')?.getAttribute("href");
+      const href = messageStamp(row)?.getAttribute("href");
       if (!href) continue;
       try {
         const ts = canonicalTS(new URL(href, "https://app.slack.com/").searchParams.get("thread_ts"));

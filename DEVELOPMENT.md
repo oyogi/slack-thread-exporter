@@ -6,7 +6,7 @@ The extension is plain JavaScript with no compilation step or runtime dependenci
 
 ```bash
 npm ci
-npx playwright install firefox
+npx playwright install firefox chromium
 npm test
 npm run test:ui
 npm run test:spa # synthetic pushState channel switching (Chromium)
@@ -50,6 +50,8 @@ The manifest requests `scripting`, `downloads`, `storage`, and site access only 
 
 Settings are saved as validated field patches through `SE_SAVE_PREFERENCES`. The background reads, merges, and writes each patch under its shared mutation queue. Opening or minimizing an existing panel changes only `minimized`, preserving newer settings from another tab. Late preference reads cannot hide a panel the user has started using or replace options they have edited.
 
+Layout overrides use one Firefox local-storage key per workspace/channel pair. Returning to ordinary threads removes the key. The panel captures the resolved layout in the run options so changing channels or preferences cannot reinterpret a running export. Earlier JSON with an explicit `export_mode` keeps its roles. A legacy raw checkpoint whose only layout is `auto` remains downloadable as ordinary parent messages and replies.
+
 ## JSON contract
 
 | Fields | Meaning |
@@ -67,13 +69,15 @@ Keep timestamps as exact strings, preserve original message text, and retain com
 
 ## Local recovery
 
-Only the latest export is stored in Firefox `storage.local`, not sync storage. A new collection replaces it; clearing it does not delete downloaded files. Checkpoints are ordered by run identity so stale updates cannot overwrite a newer result.
+Firefox `storage.local` keeps one result. A replacement holds the prior job in a private fallback field until the first nonempty checkpoint or final save. The fallback never enters the new dataset or the panel's active snapshots. Clearing leaves files on disk intact. Checkpoints are ordered by run identity so stale updates cannot overwrite a newer result.
 
 Progress updates are combined before copying the dataset, with at most one save in flight. Finishing flushes the latest snapshot before the final result. The panel can observe a run in another Slack tab and exposes partial download, Stop, and recovery in the same interface. The job watcher coalesces refreshes and guards against stale replies.
 
 Changing the source channel, closing, reloading, or discarding Slack interrupts collection. The panel can recover the last saved checkpoint, labeled interrupted/partial; collection does not restart automatically. A detached panel host is reattached without stealing focus or undoing minimization. A storage failure must remain visible. Do not promise recovery across temporary add-on removal, reinstallation, or browser restart; downloaded files are the copy to keep.
 
-Downloads request `saveAs: true`. Firefox chooses the initial location using its settings and previous choices, and the user selects the final path. The extension never uploads these files to GitHub or another service.
+The collector reports both `collected` and `processed`. A captured parent is immediately eligible for a partial download. The progress bar advances only after the collector has processed that parent. These counters belong to panel state. They do not modify the JSON schema. Terminal states show the result first and associate the editable form with a single job ID. Opening the form cannot replace the saved job.
+
+Downloads request `saveAs: true`. Firefox chooses the initial location using its settings and previous choices, and the user selects the final path. Unfinished filenames end in `-partial.json`. A terminal download event or a lookup confirming completion enables the folder shortcut. The background checks the tab and a random receipt stored with the ID in `storage.session`. The panel cannot select an arbitrary download ID. The extension never uploads these files to GitHub or another service.
 
 The collector waits for visible message placeholders before selecting parents. If loading does not settle within its bounded wait, it reports the limitation and retains already captured messages. The latest complete observation of a message wins even if an edit shortened the text; an explicitly truncated preview cannot erase a previously complete observation. A failed identity check excludes the invalid row while preserving replies already verified in the same pass.
 

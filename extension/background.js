@@ -3,7 +3,8 @@
 const t = (key, fallback, values = []) => globalThis.SlackExportI18n?.t(key, fallback, values) ?? fallback.replace(/\$(\d+)/g, (_, n) => String(values[Number(n) - 1] ?? ""));
 
 const pendingDownloads = new Map();
-const slackChannelURL = /^https:\/\/app\.slack\.com\/client\/([A-Z0-9]+)\/([A-Z0-9]+)(?:[/?#]|$)/i;
+const latestReceipt = new Map();
+const slackChannelURL = /^https:\/\/app\.slack\.com\/client\/([A-Z0-9]+)\/([CDG][A-Z0-9]+)(?:[/?#]|$)/;
 const slackClientURL = /^https:\/\/app\.slack\.com\/client\//i;
 const jobKey = "slackExportJob";
 const enabledKey = "slackExportPanelEnabled";
@@ -20,10 +21,6 @@ function serialized(task) {
   return result;
 }
 
-function isSlackSender(sender) {
-  return isSlackClientSender(sender) && slackChannelURL.test(sender.url || "");
-}
-
 function isSlackClientSender(sender) {
   return sender?.id === browser.runtime.id && sender.tab && !sender.tab.incognito && sender.frameId === 0 && slackClientURL.test(sender.url || "");
 }
@@ -36,10 +33,16 @@ async function readJob() { return (await browser.storage.local.get(jobKey))[jobK
 
 async function badge(job) {
   const count = job?.dataset?.threads?.length || 0;
-  const text = isActive(job) ? String(count || "…") : count ? "✓" : "";
+  const active = isActive(job);
+  const complete = count > 0 && job.state === "finished" && job.dataset.status === "complete";
+  const text = active ? String(count || "…") : complete ? "✓" : count ? "!" : "";
+  let title = t("background_action_title", "Export Slack threads");
+  if (active) title = t("background_collecting_title", "Slack export is collecting — open panel");
+  else if (complete) title = t("background_saved_title", "Export ready. Open the panel to download the JSON file.");
+  else if (count) title = t("background_partial_title", "Partial export available. Open the panel to download the JSON file.");
   try {
     await browser.action.setBadgeText({ text });
-    await browser.action.setTitle({ title: isActive(job) ? t("background_collecting_title", "Slack export is collecting — open panel") : count ? t("background_saved_title", "Slack export saved on this device") : t("background_action_title", "Export Slack threads") });
+    await browser.action.setTitle({ title });
   } catch (_) { /* A badge failure must not lose the saved export. */ }
 }
 
@@ -64,6 +67,19 @@ const interruptionNotes = {
   extension_restarted: t("background_extension_restarted", "The extension was updated or reloaded. Only the last saved progress was recovered.")
 };
 
+// Keep one durable result until the replacement has actually captured a parent.
+// Never send the fallback alongside a running job or include it in its JSON.
+function panelJob(job) {
+  if (!job?.previous) return job;
+  const current = { ...job };
+  delete current.previous;
+  return current;
+}
+
+function keptResult(job) {
+  return { ...job.previous, restored: true };
+}
+
 async function interrupt(job, reason) {
   if (!isActive(job)) return job;
   const note = interruptionNotes[reason] || interruptionNotes.collector_unavailable;
@@ -73,7 +89,9 @@ async function interrupt(job, reason) {
     stop_reason: reason,
     warnings: [...new Set([...(job.dataset.warnings || []), note])]
   } : null;
-  const recovered = { ...job, state: "interrupted", dataset, error: note };
+  const recovered = job.previous && !dataset?.threads.length
+    ? keptResult(job)
+    : { ...panelJob(job), state: "interrupted", dataset, error: note };
   try { return await writeJob(recovered); }
   catch (error) {
     // Even if the disk is full, let the panel download the durable snapshot.
@@ -177,6 +195,8 @@ function checkedOptions(options) {
   return { count: options.count, position: options.position, mode: ["auto", "threads", "questions", "reviews"].includes(options.mode) ? options.mode : "auto", delayMs: Math.min(5000, Math.max(300, Number(options.delayMs) || 500)) };
 }
 
+// Keep accepting legacy mode patches from a tab still running an older panel.
+// New panels store explicit layouts under a workspace-and-channel key.
 function safePreferences(value = {}) {
   return {
     count: Number.isInteger(value?.count) && value.count >= 1 && value.count <= 1000 ? value.count : 10,
@@ -224,21 +244,37 @@ async function handleJobMessage(message, sender) {
   return serialized(async () => {
     if (message.type === "SE_SAVE_PREFERENCES") return savePreferences(message);
     if (message.type === "SE_GET_JOB") {
-      const job = await reconcile(await readJob());
+      const job = panelJob(await reconcile(await readJob()));
       return { ok: true, job: job && saveError ? { ...job, error: saveError } : job, retryable: Boolean(saveError) };
     }
     if (message.type === "SE_RUN_BEGIN") {
-      if (!isSlackSender(sender)) throw new Error(t("background_start_in_slack", "Start collection from a Slack channel."));
-      if (isActive(await reconcile(await readJob()))) throw new Error(t("background_already_running", "Another export is running. Stop it in the panel or wait for it to finish."));
+      const current = await reconcile(await readJob());
+      if (isActive(current)) throw new Error(t("background_already_running", "Another export is running. Stop it in the panel or wait for it to finish."));
+      if (current?.dataset?.threads?.length && Object.hasOwn(message, "expectedId") && message.expectedId !== current.id) {
+        throw new Error(t("background_result_changed", "Another tab saved a different result. Review it before starting a new collection."));
+      }
       const source = await sourceFor(sender, message.source);
       const options = checkedOptions(message.options);
-      const job = await writeJob({ id: crypto.randomUUID(), tabId: sender.tab.id, pageId: validPageId(message.pageId) ? message.pageId : null, source, options, state: "running", dataset: null, progress: null, startedAt: new Date().toISOString() });
+      const fallback = current?.dataset?.threads?.length ? { previous: panelJob(current) } : {};
+      const job = await writeJob({ ...fallback, id: crypto.randomUUID(), tabId: sender.tab.id, pageId: validPageId(message.pageId) ? message.pageId : null, source, options, state: "running", dataset: null, progress: null, startedAt: new Date().toISOString() });
       return { ok: true, runId: job.id };
     }
     if (["SE_RUN_CHECKPOINT", "SE_RUN_END"].includes(message.type)) {
       const job = await requireCurrent(message, sender, true);
       const final = message.type === "SE_RUN_END";
       let dataset = message.dataset ? checkedDataset(message.dataset, job) : job.dataset;
+      if (!dataset?.threads?.length && job.dataset?.threads?.length) {
+        // A failure after a successful checkpoint must not erase that checkpoint.
+        if (!final) return { ok: true };
+        const note = t("background_checkpoint_kept", "The last checkpoint was kept because the final result was empty.");
+        dataset = { ...job.dataset, status: "partial", stop_reason: "collection_error", warnings: [...new Set([...job.dataset.warnings, note])] };
+        const saved = await writeJob({ ...panelJob(job), state: "finished", dataset, error: null });
+        return { ok: true, recoveredJob: saved };
+      }
+      if (final && job.previous && !dataset?.threads?.length) {
+        const saved = await writeJob(keptResult(job));
+        return { ok: true, recoveredJob: saved };
+      }
       if (!final && !dataset) throw new Error(t("background_no_progress", "No progress to save yet."));
       if (!final) dataset = { ...dataset, status: "partial", stop_reason: "in_progress" };
       let error = final && !message.dataset ? String(message.error || message.progress?.detail || t("background_start_failed", "Collection could not start.")) : null;
@@ -250,7 +286,8 @@ async function handleJobMessage(message, sender) {
         error = interruptionNotes.source_tab_reloaded;
         dataset = { ...dataset, status: dataset.threads.length ? "partial" : "error", warnings: [...new Set([...(dataset.warnings || []), error])] };
       }
-      await writeJob({ ...job, state: final ? interrupted ? "interrupted" : "finished" : job.state, dataset, progress: message.progress || job.progress, error });
+      const base = dataset?.threads?.length ? panelJob(job) : job;
+      await writeJob({ ...base, state: final ? interrupted ? "interrupted" : "finished" : job.state, dataset, progress: message.progress || job.progress, error });
       return { ok: true };
     }
     if (message.type === "SE_STOP") {
@@ -270,6 +307,7 @@ async function handleJobMessage(message, sender) {
       const job = await reconcile(await requireCurrent(message, sender));
       if (isActive(job)) throw new Error(t("background_stop_before_clear", "Stop collection before clearing its saved export."));
       await browser.storage.local.remove(jobKey);
+      await forgetDownload(sender.tab.id);
       saveError = null;
       await badge(null);
       return { ok: true };
@@ -304,8 +342,9 @@ browser.action.onClicked.addListener(async (tab) => {
       await browser.tabs.update(target.id, { active: true });
       if (target.windowId != null) await browser.windows.update(target.windowId, { focused: true });
     }
-    await browser.action.setBadgeText({ tabId: tab.id, text: "" });
-    await browser.action.setTitle({ tabId: tab.id, title: t("background_action_title", "Export Slack threads") });
+    // Remove only this tab's error. Inherit subsequent job updates from the action.
+    await browser.action.setBadgeText({ tabId: tab.id, text: null });
+    await browser.action.setTitle({ tabId: tab.id, title: null });
     await ensurePanel(target.id, { focus: true, activationWarning });
   } catch (_) {
     await browser.action.setBadgeText({ tabId: tab.id, text: "!" });
@@ -315,6 +354,7 @@ browser.action.onClicked.addListener(async (tab) => {
 
 function lifecycle(task) { return serialized(task).catch(() => { /* Keep the last successfully saved snapshot on a storage error. */ }); }
 browser.tabs.onRemoved.addListener((tabId) => {
+  void forgetDownload(tabId);
   panelInjections.delete(tabId);
   return lifecycle(async () => {
     const job = await readJob();
@@ -332,10 +372,12 @@ browser.tabs.onUpdated.addListener(async (tabId, change) => {
     });
     return;
   }
-  if (!change.url && change.status !== "complete") return;
-  await lifecycle(async () => {
+  // A same-document URL update only needs the panel's context refreshed.
+  // Avoid loading the entire local export for every Slack navigation event.
+  if (change.status !== "complete" && !slackChannelURL.test(change.url || "")) return;
+  if (change.status === "complete") await lifecycle(async () => {
     const job = await readJob();
-    if (isActive(job) && job.tabId === tabId && change.status === "complete") {
+    if (isActive(job) && job.tabId === tabId) {
       let current = null;
       try { current = await browser.tabs.sendMessage(tabId, { type: "SE_PAGE_ID" }); } catch (_) { /* The new document may not be Slack. */ }
       if (job.pageId && current?.pageId && job.pageId !== current.pageId) await interrupt(job, "source_tab_reloaded");
@@ -349,14 +391,47 @@ browser.tabs.onUpdated.addListener(async (tabId, change) => {
 browser.runtime.onStartup.addListener(() => lifecycle(async () => interrupt(await readJob(), "browser_restarted")));
 browser.runtime.onInstalled.addListener(() => lifecycle(async () => interrupt(await readJob(), "extension_restarted")));
 
-function cleanupDownload(id) {
-  const url = pendingDownloads.get(id);
-  if (url) URL.revokeObjectURL(url);
-  pendingDownloads.delete(id);
+// The panel gets an opaque receipt. It never supplies a path or Firefox download ID.
+const downloadKey = tabId => "exportReceipt:" + tabId;
+async function forgetDownload(tabId) {
+  latestReceipt.delete(tabId);
+  try { await browser.storage.session?.remove(downloadKey(tabId)); } catch (_) { /* Session-only convenience. */ }
 }
-browser.downloads.onChanged.addListener((delta) => {
-  if (delta.state && ["complete", "interrupted"].includes(delta.state.current)) cleanupDownload(delta.id);
-});
+
+async function finishDownload(id, state) {
+  if (!["complete", "interrupted"].includes(state)) return;
+  const entry = pendingDownloads.get(id);
+  if (!entry) return;
+  pendingDownloads.delete(id);
+  URL.revokeObjectURL(entry.url);
+  entry.state = state;
+  if (!entry.receipt || latestReceipt.get(entry.tabId) !== entry.receipt) return;
+  latestReceipt.delete(entry.tabId);
+  if (state === "complete" && browser.storage.session && typeof browser.downloads.show === "function") {
+    try {
+      await browser.storage.session.set({ [downloadKey(entry.tabId)]: { id, receipt: entry.receipt } });
+      entry.canShow = true;
+    } catch (_) { /* A confirmed download remains valid without the shortcut. */ }
+  }
+  try {
+    await browser.tabs.sendMessage(entry.tabId, {
+      type: "SE_DOWNLOAD_STATE", receipt: entry.receipt, state, canShow: entry.canShow
+    });
+  } catch (_) { /* The originating document may have closed. */ }
+}
+browser.downloads.onChanged.addListener(delta => finishDownload(delta.id, delta.state?.current));
+
+async function showDownload(message, sender) {
+  requireTrusted(sender);
+  const key = downloadKey(sender.tab.id);
+  const unavailable = t("background_folder_unavailable", "Open Downloads in Firefox to locate this file.");
+  try {
+    const record = (await browser.storage.session.get(key))[key];
+    if (!record || !validPageId(message.receipt) || record.receipt !== message.receipt) throw new Error(unavailable);
+    if ((await browser.downloads.show(record.id)) === false) throw new Error(unavailable);
+    return { ok: true };
+  } catch (_) { throw new Error(unavailable); }
+}
 
 async function download(message, sender) {
   requireTrusted(sender);
@@ -372,19 +447,21 @@ async function download(message, sender) {
     URL.revokeObjectURL(url);
     throw error;
   }
-  pendingDownloads.set(id, url);
+  const entry = { url, tabId: sender.tab.id, receipt: validPageId(message.receipt) ? message.receipt : null, state: "in_progress", canShow: false };
+  pendingDownloads.set(id, entry);
+  if (entry.receipt) latestReceipt.set(entry.tabId, entry.receipt);
   try {
     // The terminal event can precede the download promise. This lookup only
     // handles that cleanup race; its failure must not cancel a started download.
     const [item] = await browser.downloads.search({ id });
-    if (item && item.state !== "in_progress") cleanupDownload(id);
+    if (item) await finishDownload(id, item.state);
   } catch (_) { /* Keep the URL alive for downloads.onChanged to clean up. */ }
-  return { ok: true, id };
+  return { ok: true, id, state: entry.state, canShow: entry.canShow };
 }
 
 const jobMessages = new Set(["SE_RUN_BEGIN", "SE_RUN_CHECKPOINT", "SE_RUN_END", "SE_GET_JOB", "SE_STOP", "SE_CLEAR_JOB", "SE_SAVE_PREFERENCES"]);
 browser.runtime.onMessage.addListener((message, sender) => {
-  const action = message?.type === "SE_PAGE_READY" ? pageReady : message?.type === "SE_ROUTE_CHANGED" ? routeChanged : message?.type === "SE_DOWNLOAD" ? download : jobMessages.has(message?.type) ? handleJobMessage : null;
+  const action = message?.type === "SE_PAGE_READY" ? pageReady : message?.type === "SE_ROUTE_CHANGED" ? routeChanged : message?.type === "SE_DOWNLOAD" ? download : message?.type === "SE_SHOW_DOWNLOAD" ? showDownload : jobMessages.has(message?.type) ? handleJobMessage : null;
   if (!action) return undefined;
   return action(message, sender).catch((error) => ({ ok: false, error: String(error.message || error) }));
 });

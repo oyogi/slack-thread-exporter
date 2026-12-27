@@ -30,7 +30,7 @@ async function fixturePage(options = {}, scripts = ['dom.js', 'collector.js', 'e
     if (route.request().isNavigationRequest()) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>' });
     return route.abort();
   });
-  await page.goto(`https://app.slack.com/client/TEXAMPLE/${options.channelId || 'C0ATDK81Z9N'}`);
+  await page.goto(`https://app.slack.com/client/${options.workspaceId || 'TEXAMPLE'}/${options.channelId || 'CDEMOQUESTIONS'}`);
   await page.evaluate(installSlackFixture, options);
   for (const script of scripts) await page.addScriptTag({ path: path.join(extensionDirectory, script) });
   return page;
@@ -48,12 +48,12 @@ function makeMessage(ts, text, extras = {}) {
   return { id: ts, ts, author: 'Example author', author_id: 'UEXAMPLE', text, permalink: null, reply_count: null, attachments: [], edited: false, ...extras };
 }
 
-function makeDataset(channelId = 'C0ATDK81Z9N') {
+function makeDataset(channelId = 'CDEMOQUESTIONS', mode = 'questions') {
   return {
     schema_version: '1.0',
     exported_at: '2026-12-05T12:00:00.000Z',
     source: { workspace_id: 'TEXAMPLE', channel_id: channelId, channel_name: 'fixture', url: `https://app.slack.com/client/TEXAMPLE/${channelId}` },
-    selection: { requested_count: 1, position: 'latest', mode: 'auto' },
+    selection: { requested_count: 1, position: 'latest', mode },
     status: 'complete', stop_reason: 'Requested count collected', warnings: [],
     threads: [{
       parent: makeMessage('1796000000.123456', 'Question summary'),
@@ -62,6 +62,37 @@ function makeDataset(channelId = 'C0ATDK81Z9N') {
     }],
   };
 }
+
+test('ordinary channels and private groups in distinct workspaces export neutral threads', async t => {
+  for (const [workspaceId, channelId] of [['TDEMOALPHA', 'CDEMOPLANNING'], ['TDEMOBETA', 'GDEMOCLOSED']]) {
+    const page = await fixturePage({ workspaceId, channelId, channelCount: 2, replyCount: 2 });
+    t.after(() => page.close());
+    const raw = await collect(page, { count: 1 });
+    const data = await page.evaluate(raw => JSON.parse(SlackExportFormat.toJSON(raw)), raw);
+    assert.equal(data.status, 'complete');
+    assert.equal(data.export_mode, 'threads');
+    assert.equal(data.source.workspace_id, workspaceId);
+    assert.equal(data.source.channel_id, channelId);
+    assert.equal(data.threads.length, 1);
+    assert.equal(data.threads[0].parent.channel_id, channelId);
+    assert.equal(data.threads[0].replies.length, 2);
+    assert.ok(data.threads[0].replies.every(reply => reply.channel_id === channelId));
+    assert.equal(data.threads[0].question, undefined);
+    assert.equal(data.threads[0].task, undefined);
+  }
+});
+
+test('a non-conversation route never reuses channel rows left on screen', async t => {
+  const page = await fixturePage({ channelId: 'CDEMOPLANNING' }, ['dom.js']);
+  t.after(() => page.close());
+  for (const route of ['drafts', 'channel-browser', 'CDEMO-invalid']) {
+    const state = await page.evaluate(route => {
+      history.replaceState({}, '', '/client/TEXAMPLE/' + route);
+      return [SlackExportDOM.channelReady(), SlackExportDOM.channelContext().channel_id];
+    }, route);
+    assert.deepEqual(state, [false, null]);
+  }
+});
 
 test('DOM parsing separates channel roots from an open thread and retains exact timestamp strings', async t => {
   const page = await fixturePage({ channelCount: 4, replyCount: 2, staticChannel: true, preopenIndex: 1 }, ['dom.js']);
@@ -79,7 +110,7 @@ test('DOM parsing separates channel roots from an open thread and retains exact 
       scrollable: D.findScrollContainer(list)?.className,
     };
   });
-  assert.equal(result.context.channel_id, 'C0ATDK81Z9N');
+  assert.equal(result.context.channel_id, 'CDEMOQUESTIONS');
   assert.equal(result.channel.length, 4);
   assert.equal(result.thread.length, 3);
   assert.equal(result.root.ts, '1796000100.100000');
@@ -378,7 +409,7 @@ test('navigating to a different channel stops collection and keeps source identi
   await page.waitForFunction(() => fixture.opened.includes(3), undefined, { timeout: 20000 });
   await page.evaluate(() => fixture.setChannel('COTHERCHANNEL'));
   const result = await promise;
-  assert.equal(result.source.channel_id, 'C0ATDK81Z9N');
+  assert.equal(result.source.channel_id, 'CDEMOQUESTIONS');
   assert.notEqual(result.status, 'complete');
   assert.match([result.stop_reason, ...(result.warnings || [])].join(' '), /channel|navigat/i);
 });
@@ -398,7 +429,7 @@ test('source interruptions retain their cause and captured replies without claim
     }, reason);
     assert.equal(result.status, 'partial');
     assert.equal(result.stop_reason, reason);
-    assert.equal(result.source.channel_id, 'C0ATDK81Z9N');
+    assert.equal(result.source.channel_id, 'CDEMOQUESTIONS');
     assert.equal(result.threads.length, 1);
     assert.ok(result.threads[0].replies.length > 0, 'the latest captured replies must survive interruption');
     assert.doesNotMatch(JSON.stringify(result.warnings), /Stopped by you/);
@@ -429,7 +460,7 @@ test('review exports preserve feedback without inventing a verdict; missing ques
     review: SlackExportFormat.enrich(review),
     empty: SlackExportFormat.enrich(empty),
   }), {
-    review: makeDataset('C0C4AKT9ZDK'),
+    review: makeDataset('GDEMOREVIEWS', 'reviews'),
     empty: { ...makeDataset(), status: 'partial', threads: [{ ...makeDataset().threads[0], replies: [], completeness: 'partial', warnings: ['Thread did not open'] }] },
   });
   assert.equal(result.review.threads[0].task.text, 'Question summary');

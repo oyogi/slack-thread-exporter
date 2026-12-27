@@ -81,6 +81,17 @@ body { background:#f5f6f8; color:#23252a; font:15px/1.5 Arial,sans-serif; margin
   background:transparent; padding:2px 0; font-size:13px; }
 [data-qa=threads_flexpane] { top:114px; left:600px; width:342px; background:white; border:1px solid #ddd; }
 .p-flexpane_header { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #ddd; }
+@media (prefers-color-scheme: dark) {
+  body, .p-message_pane, [data-qa=channel_name], [data-qa=threads_flexpane] {
+    color-scheme:dark; background:#1a1d21; color:#e8e9ea;
+  }
+  .c-virtual_list__item, [data-qa=channel_name], [data-qa=threads_flexpane], .p-flexpane_header {
+    border-color:#41454b;
+  }
+  [data-qa=message_sender_name] { color:#f1f1f2; }
+  .c-timestamp { color:#b7b9bc; }
+  [data-qa=reply_bar_count] { color:#81c9ff; }
+}
 """
 
 DECORATE = """locale => {
@@ -145,6 +156,7 @@ def main():
                                         (EXTENSION / name).read_text() + "\n})();")
                 panel = page.locator("#slack-thread-exporter-panel")
                 page.wait_for_function("!document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#start').disabled")
+                assert panel.evaluate("host => host.style.colorScheme") == theme
                 count = panel.locator("#count")
                 count.fill("50" if language == "en" else "4")
                 assert panel.locator("#count-range").input_value() == count.input_value()

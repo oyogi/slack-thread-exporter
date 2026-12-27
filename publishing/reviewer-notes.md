@@ -1,4 +1,4 @@
-# Notes for AMO reviewers — 1.5.3
+# Notes for AMO reviewers — 1.6.2
 
 ## Purpose and access
 
@@ -12,11 +12,11 @@ Normal use requires a Slack login and a channel with test messages and thread re
 
 1. Install the add-on in Firefox desktop 140+.
 2. Open a Slack channel and click the add-on toolbar action. The compact panel opens inside Slack; no progress tab is created.
-3. Select two parent messages using the numeric input or slider, choose **Latest** or **Current position**, and leave the default **500 ms** loading interval.
+3. Select two parent messages using the numeric input, slider or step buttons, choose **Latest** or **Current position**, and leave the default **500 ms** loading interval.
 4. Select **Collect**. The extension scrolls the channel and opens thread replies through Slack's own UI. The source tab must remain open on that channel; other tabs may be used.
-5. Save a partial export while collection runs, or choose **Stop & keep partial**. Download opens Firefox's Save As dialog with one JSON file.
+5. Save a partial export while collection runs, or choose **Stop and keep results**. Download opens Firefox’s Save As dialog for a single JSON file. After completion, use **Show in folder** to locate it.
 6. Change channels while idle: the panel updates without another toolbar click. Reload Slack: the panel returns and the latest saved result can be downloaded. Collection never restarts automatically.
-7. Choose **Clear saved export** to remove the local checkpoint. Previously downloaded files are unaffected.
+7. Choose **Clear saved copy** to remove the local checkpoint. Previously downloaded files are unaffected. To run another collection without clearing first, open **New collection** and select **Collect again**.
 
 The first toolbar activation enables panel restoration on subsequent Slack client pages. This restores UI only, not a running collector. On other websites the toolbar may focus an existing Slack tab; it never creates a page. Private browsing is disabled because checkpoints must not persist private-session data.
 
@@ -34,9 +34,9 @@ The release targets desktop Firefox only; Android should not be selected in Deve
 
 ## Export behavior
 
-Messages retain their original text and exact timestamp strings. Missing replies and interrupted runs remain explicitly marked in JSON. Known question/review channel IDs map to roles; other channels expose generic/question/review choices. Those IDs are configuration, not access grants; the extension cannot access a channel the signed-in user cannot open. No workspace ID is embedded.
+Messages retain their original text and exact timestamp strings. Missing replies and interrupted runs remain explicitly marked in JSON. Every new workspace/channel pair uses ordinary parent and reply grouping. Choose a question or review layout in Collection options, switch channels, and return to confirm the choice is local to that channel. Selecting Threads removes the override. No personal channel or workspace IDs are shipped.
 
-Changing the source channel during collection stops the run and keeps the saved partial result. Reloading or closing the source tab also interrupts the run; it cannot continue without a live Slack document. The latest stored checkpoint can be recovered from the panel. A new run replaces that saved result.
+Changing the source channel during collection stops the run and keeps the saved partial result. Reloading or closing the source tab also interrupts the run; it cannot continue without a live Slack document. The latest stored checkpoint can be recovered from the panel. The first new checkpoint containing a parent replaces that result. Empty runs preserve the previous result.
 
 ## Source and reproduction
 

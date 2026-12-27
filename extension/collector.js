@@ -71,7 +71,9 @@
     report(phase, detail, extra = {}) {
       const state = {
         phase, detail,
+        // A captured parent is immediately downloadable, even while its replies are loading.
         collected: this.result ? this.result.threads.length : 0,
+        processed: Math.max(0, (this.result?.threads.length || 0) - (this.activeRecord ? 1 : 0)),
         requested: this.options ? this.options.count : 0,
         replies: this.result ? this.result.threads.reduce((sum, item) => sum + item.replies.length, 0) : 0,
         ...extra
@@ -91,10 +93,13 @@
       let previousAuthor = null;
       for (const row of D.messageRows(this.channelList())) {
         const message = D.parseMessage(row, { ...this.result.source, previousAuthor });
-        if (!message) continue;
+        if (!message) { previousAuthor = null; continue; }
+        if ((message.channel_id && message.channel_id !== this.result.source.channel_id) ||
+            (message.thread_ts && message.thread_ts !== message.ts)) {
+          previousAuthor = null;
+          continue;
+        }
         previousAuthor = message;
-        if (message.channel_id && message.channel_id !== this.result.source.channel_id) continue;
-        if (message.thread_ts && message.thread_ts !== message.ts) continue;
         result.push({ row, message });
       }
       return result.sort((a, b) => compare(a.message.ts, b.message.ts));
@@ -151,7 +156,8 @@
         const signature = rows.map((item) => item.message.ts).join(",") + ":" + currentScroll.scrollHeight;
         stable = atBottom && signature === lastSignature ? stable + 1 : 0;
         lastSignature = signature;
-        if (stable >= 3 && rows.length) return;
+        // A settled empty channel should reach the no-messages hint without 90 retries.
+        if (stable >= 3 && (rows.length || step >= 6)) return;
       }
       throw new Error(t("collector_latest_not_settled", "Slack did not settle at the latest messages. Jump to the desired messages in Slack and use Current position."));
     }
@@ -204,8 +210,7 @@
       try {
         for (const row of D.messageRows(panel)) {
           const message = D.parseMessage(row, { ...this.result.source, previousAuthor });
-          if (!message) continue;
-          previousAuthor = message;
+          if (!message) { previousAuthor = null; continue; }
           if (message.channel_id && message.channel_id !== this.result.source.channel_id) {
             throw new Error(t("collector_wrong_channel", "A message from a different channel appeared in the thread."));
           }
@@ -214,14 +219,17 @@
           }
           if (message.ts === record.parent.ts) {
             record.parent = { ...latestMessage(record.parent, message), reply_count: record.parent.reply_count };
+            previousAuthor = record.parent;
             continue;
           }
           if (!root && message.thread_ts !== record.parent.ts) {
+            previousAuthor = null;
             // When virtualization removes the root, a reply's own permalink must
             // still prove membership. An unrelated open panel is never evidence.
             record.warnings.push(t("collector_unverified_reply", "A reply without verifiable thread membership was skipped while the parent was offscreen."));
             continue;
           }
+          previousAuthor = message;
           messages.set(message.ts, latestMessage(messages.get(message.ts), message));
         }
       } finally {
@@ -255,6 +263,7 @@
       let lastSignature = "";
       let stagnant = 0;
       let enough = 0;
+      let loadingSince = null;
       const deadline = Date.now() + Math.max(120000, this.options.delayMs * 150);
 
       // Start at the root, then move down in overlapping increments so virtual rows are not skipped.
@@ -273,6 +282,19 @@
         const replyProgress = String(record.replies.length) + (validCount(record.expected_replies) ? "/" + record.expected_replies : "");
         this.report("replies", t("collector_reading_replies", "Reading replies for message $1 of $2 ($3)…", [this.result.threads.length, this.options.count, replyProgress]));
 
+        if (D.hasLoadingMessages?.(panel)) {
+          // A matching reply count can precede Slack filling the visible text.
+          enough = 0;
+          loadingSince ??= Date.now();
+          if (Date.now() - loadingSince >= 12000) {
+            record.completeness = "partial";
+            record.warnings.push(t("collector_thread_loading_timeout", "Some replies were still loading. Only the replies already available were saved."));
+            return;
+          }
+          await this.pause();
+          continue;
+        }
+        loadingSince = null;
         if (validCount(record.expected_replies) && record.replies.length >= record.expected_replies) {
           // A second settled observation catches delayed content and reply-count updates.
           enough++;

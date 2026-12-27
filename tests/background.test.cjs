@@ -34,13 +34,17 @@ function harness(saved = {}) {
   const tabs = new Map([[7, { ...slackSender.tab }]]);
   const panels = new Set([7]);
   const pageIds = new Map([[7, "invented-page-first"]]);
-  const state = { saved, failSave: false, running: true, writes: [], tabMessages: [], downloads: [], revoked: [], badges: [], titles: [], injection: [], created: [], focusedWindows: [] };
+  const state = { saved, receipts: {}, shown: [], failSave: false, running: true, writes: [], tabMessages: [], downloads: [], revoked: [], badges: [], titles: [], injection: [], created: [], focusedWindows: [] };
   class TrackedURL extends URL {
     static revokeObjectURL(value) { state.revoked.push(value); super.revokeObjectURL(value); }
   }
   const browser = {
     runtime: { id: addonId, getURL: name => "moz-extension://example-exporter/" + name, onMessage: event(), onStartup: event(), onInstalled: event() },
-    storage: { local: {
+    storage: { session: {
+      async set(values) { Object.assign(state.receipts, structuredClone(values)); },
+      async get(key) { return { [key]: state.receipts[key] }; },
+      async remove(key) { delete state.receipts[key]; },
+    }, local: {
       async get(key) { return structuredClone({ [key]: state.saved[key] }); },
       async set(value) { state.writes.push(structuredClone(value)); if (state.failSave) throw new Error("Quota"); Object.assign(state.saved, structuredClone(value)); },
       async remove(key) { delete state.saved[key]; }
@@ -77,6 +81,7 @@ function harness(saved = {}) {
     downloads: {
       onChanged: event(),
       async download(value) { state.downloads.push(value); return state.downloads.length; },
+      async show(id) { state.shown.push(id); return true; },
       async search() { return [{ state: "complete" }]; }
     }
   };
@@ -312,7 +317,7 @@ test("an already-enabled panel opens without rewriting activation when storage w
   await h.browser.action.onClicked.emit(h.tabs.get(7));
   assert.deepEqual(h.state.tabMessages.at(-1).message, { type: "SE_SHOW", focus: true });
   assert.equal(h.state.writes.length, 0);
-  assert.equal(h.state.badges.at(-1).text, "");
+  assert.equal(h.state.badges.at(-1).text, null);
   assert.equal(h.state.created.length, 0);
 });
 
@@ -332,8 +337,8 @@ test("failed activation storage still opens the panel with an accurate persisten
     assert.equal(shown.focus, true);
     assert.match(shown.activationWarning, /restoration could not be saved/);
     assert.equal(h.state.saved.slackExportPanelEnabled, undefined);
-    assert.equal(h.state.badges.at(-1).text, "");
-    assert.doesNotMatch(h.state.titles.at(-1).title, /Could not open exporter/);
+    assert.equal(h.state.badges.at(-1).text, null);
+    assert.equal(h.state.titles.at(-1).title, null);
     assert.equal(h.state.created.length, 0);
   }
 });
@@ -503,7 +508,7 @@ test("missing delay defaults to 500ms and the manifest limits persistent access 
   assert.equal(result.ok, true);
   assert.equal(h.job().options.delayMs, 500);
   assert.equal(manifest.browser_specific_settings.gecko.id, addonId);
-  assert.equal(manifest.version, "1.5.3");
+  assert.equal(manifest.version, JSON.parse(fs.readFileSync(path.join(__dirname, "../package.json"), "utf8")).version);
   assert.equal(manifest.browser_specific_settings.gecko_android, undefined);
   assert.equal(manifest.incognito, "not_allowed");
   assert.deepEqual(manifest.host_permissions, ["https://app.slack.com/*"]);
@@ -576,4 +581,147 @@ test("bootstrap is idempotent, stays isolated, and never starts collection", asy
   // Thread query changes do not need an injection or route notification.
   routeTick();
   assert.equal(calls.length, 3);
+});
+
+test("toolbar identifies partial exports separately and releases tab overrides after opening", async () => {
+  for (const status of ["complete", "partial", "stopped"]) {
+    const h = harness();
+    const runId = await begin(h);
+    assert.equal(h.state.badges.at(-1).text, "…");
+    const data = dataset(status);
+    if (status === "stopped") data.stop_reason = "user_stopped";
+    assert.equal((await h.send({ type: "SE_RUN_END", runId, dataset: data }, slackSender)).ok, true);
+    assert.equal(h.state.badges.at(-1).text, status === "complete" ? "✓" : "!");
+    assert.match(h.state.titles.at(-1).title, status === "complete" ? /Export ready/i : /Partial export/i);
+    await h.browser.action.onClicked.emit(h.tabs.get(7));
+    assert.deepEqual(h.state.badges.at(-1), { tabId: 7, text: null });
+    assert.deepEqual(h.state.titles.at(-1), { tabId: 7, title: null });
+  }
+});
+
+test("a replacement that saves zero parents keeps the prior export across worker restarts", async () => {
+  for (const result of ["empty", "manual_stop", "reload", "restart"]) {
+    let h = harness();
+    const original = await begin(h);
+    const full = dataset("complete");
+    await h.send({ type: "SE_RUN_END", runId: original, dataset: full });
+    const next = await begin(h);
+    assert.notEqual(next, original);
+    const blank = { ...dataset(), threads: [] };
+    await h.send({ type: "SE_RUN_CHECKPOINT", runId: next, dataset: blank });
+    const live = (await h.send({ type: "SE_GET_JOB" })).job;
+    assert.equal(live.id, next);
+    assert.equal(live.previous, undefined);
+    assert.equal(live.dataset.threads.length, 0);
+    h = harness(h.state.saved);
+    if (result === "reload") await h.browser.tabs.onRemoved.emit(7);
+    else if (result === "restart") await h.browser.runtime.onStartup.emit();
+    else {
+      const stopped = result === "manual_stop";
+      const response = await h.send({ type: "SE_RUN_END", runId: next, dataset: {
+        ...blank, status: stopped ? "stopped" : "error", stop_reason: stopped ? "user_stopped" : "collection_error"
+      } });
+      assert.equal(response.recoveredJob.id, original);
+    }
+    assert.equal(h.job().id, original);
+    assert.equal(h.job().restored, true);
+    assert.equal(h.job().previous, undefined);
+    assert.deepEqual(h.job().dataset, full);
+    assert.equal((await h.send({ type: "SE_RUN_END", runId: next, dataset: blank })).ok, false);
+    assert.equal((await h.send({ type: "SE_CLEAR_JOB", runId: original })).ok, true);
+    assert.equal(h.job(), undefined);
+  }
+});
+
+test("the first captured parent drops the fallback and a late empty result keeps that parent", async () => {
+  const h = harness();
+  const a = await begin(h);
+  await h.send({ type: "SE_RUN_END", runId: a, dataset: dataset("complete") });
+  const b = await begin(h);
+  const partial = dataset("partial");
+  partial.threads[0].parent.text = "Different synthetic parent";
+  await h.send({ type: "SE_RUN_CHECKPOINT", runId: b, dataset: partial });
+  assert.equal(h.job().previous, undefined);
+  const blank = { ...dataset(), threads: [], status: "error", stop_reason: "collection_error" };
+  await h.send({ type: "SE_RUN_CHECKPOINT", runId: b, dataset: blank });
+  assert.deepEqual(h.job().dataset.threads, partial.threads);
+  const result = await h.send({ type: "SE_RUN_END", runId: b, dataset: blank });
+  assert.equal(result.recoveredJob.id, b);
+  assert.equal(h.job().dataset.status, "partial");
+  assert.deepEqual(h.job().dataset.threads, partial.threads);
+  assert.match(h.job().dataset.warnings.join(" "), /checkpoint/i);
+});
+
+test("a stale panel cannot silently replace a result just saved by another tab", async () => {
+  const h = harness();
+  const current = await begin(h);
+  await h.send({ type: "SE_RUN_END", runId: current, dataset: dataset("complete") });
+  for (const expectedId of [null, "other-synthetic-job"]) {
+    const result = await h.send({ type: "SE_RUN_BEGIN", source, options, expectedId });
+    assert.equal(result.ok, false);
+    assert.match(result.error, /another tab/i);
+    assert.equal(h.job().id, current);
+  }
+  assert.equal((await h.send({ type: "SE_RUN_BEGIN", source, options, expectedId: current })).ok, true);
+});
+
+const fakeDownload = receipt => ({
+  type: "SE_DOWNLOAD", text: '{"sample":1}', filename: "synthetic.json", mime: "application/json", receipt
+});
+
+test("the folder shortcut only reveals the completed export for its own tab and receipt", async () => {
+  const h = harness();
+  const receipt = "synthetic-file-receipt";
+  const received = await h.send(fakeDownload(receipt));
+  assert.equal(received.state, "complete");
+  assert.equal(received.canShow, true);
+  assert.equal(h.state.tabMessages.at(-1).message.type, "SE_DOWNLOAD_STATE");
+  assert.doesNotMatch(JSON.stringify(h.state.receipts), /sample|synthetic.json|blob:/);
+  const show = { type: "SE_SHOW_DOWNLOAD", receipt, id: 345 };
+  assert.equal((await h.send({ ...show, receipt: "invented-other-token" })).ok, false);
+  assert.equal((await h.send(show, { ...slackSender, tab: { ...slackSender.tab, id: 29 } })).ok, false);
+  assert.equal((await h.send(show, extensionSender)).ok, false);
+  assert.equal((await h.send(show)).ok, true);
+  assert.deepEqual(h.state.shown, [received.id]);
+  await h.browser.tabs.onRemoved.emit(7);
+  assert.equal((await h.send(show)).ok, false);
+  assert.deepEqual(h.state.receipts, {});
+});
+
+test("an interrupted download releases its Blob without presenting the folder action", async () => {
+  const h = harness();
+  h.browser.downloads.search = async () => [{ state: "in_progress" }];
+  const receipt = "synthetic-pending-file";
+  const started = await h.send(fakeDownload(receipt));
+  assert.equal(started.state, "in_progress");
+  assert.equal(started.canShow, false);
+  assert.equal(h.state.revoked.length, 0);
+  await h.browser.downloads.onChanged.emit({ id: started.id, state: { current: "interrupted" } });
+  assert.equal(h.state.tabMessages.at(-1).message.state, "interrupted");
+  assert.equal(h.state.tabMessages.at(-1).message.canShow, false);
+  assert.equal((await h.send({ type: "SE_SHOW_DOWNLOAD", receipt })).ok, false);
+  assert.equal(h.state.revoked.length, 1);
+});
+
+test("a late partial download cannot replace the newer confirmed folder shortcut", async () => {
+  const h = harness();
+  h.browser.downloads.search = async () => [{ state: "in_progress" }];
+  const a = await h.send(fakeDownload("synthetic-earlier"));
+  const b = await h.send(fakeDownload("synthetic-recent"));
+  await h.browser.downloads.onChanged.emit({ id: b.id, state: { current: "complete" } });
+  await h.browser.downloads.onChanged.emit({ id: a.id, state: { current: "complete" } });
+  assert.equal(h.state.revoked.length, 2);
+  assert.equal((await h.send({ type: "SE_SHOW_DOWNLOAD", receipt: "synthetic-recent" })).ok, true);
+  assert.deepEqual(h.state.shown, [b.id]);
+});
+
+test("folder unavailability never changes the outcome of the accepted download", async () => {
+  const h = harness();
+  h.browser.storage.session.set = async () => { throw new Error("Synthetic quota"); };
+  const result = await h.send(fakeDownload("synthetic-no-ticket"));
+  assert.equal(result.ok, true);
+  assert.equal(result.state, "complete");
+  assert.equal(result.canShow, false);
+  assert.equal(h.state.revoked.length, 1);
+  assert.equal(h.state.downloads.length, 1);
 });

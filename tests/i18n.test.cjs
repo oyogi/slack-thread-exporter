@@ -196,8 +196,8 @@ test('the real background returns its localized authorization error through the 
 test('JSON preserves original Slack text and identifiers in both UI languages', () => {
   const original = {
     schema_version: '1.0', exported_at: '2026-12-06T12:00:00.000Z',
-    source: { workspace_id: 'TEXAMPLE', channel_id: 'C0ATDK81Z9N', channel_name: 'Original R$ 20 <channel>', url: 'https://app.slack.com/client/TEXAMPLE/C0ATDK81Z9N' },
-    selection: { requested_count: 1, position: 'current', mode: 'auto' }, status: 'complete', stop_reason: 'requested_count_collected', warnings: [],
+    source: { workspace_id: 'TEXAMPLE', channel_id: 'CDEMOQUESTIONS', channel_name: 'Original R$ 20 <channel>', url: 'https://app.slack.com/client/TEXAMPLE/CDEMOQUESTIONS' },
+    selection: { requested_count: 1, position: 'current', mode: 'questions' }, status: 'complete', stop_reason: 'requested_count_collected', warnings: [],
     threads: [{
       parent: { id: '1796000000.123456', ts: '1796000000.123456', author: 'João $1', text: 'Download export\nOriginal English plus português. <b>Do not translate</b>', attachments: [] },
       replies: [
