@@ -483,7 +483,15 @@ async function failureRetention(browser) {
   } finally { await activation.page.close(); }
   const { page, panel, errors } = await createPage(browser, { channelCount: 2, runtimeOptions: { failCheckpoints: true, failEnd: true, failPreferencesSet: true } });
   try {
-    await start(panel); await waitFinished(page);
+    // Submit before the debounced preference write. Starting a run clears earlier warnings.
+    await panel.locator('#start:enabled').waitFor();
+    await panel.locator('#count').evaluate(input => {
+      input.value = '1';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.form.requestSubmit();
+    });
+    await waitFinished(page);
+    await panel.locator('#warning').filter({ hasText: 'Synthetic preferences write failure' }).waitFor();
     assert.ok((await panel.locator('#warning').innerText()).includes(appText('exportSaveFailed', ['Synthetic final-save failure.'])));
     assert.match(await panel.locator('#warning').innerText(), /Synthetic preferences write failure/);
     const preserved = await download(page, panel); assert.equal(preserved.threads.length, 1);
