@@ -7,12 +7,13 @@ Generate both 1280 × 800 screenshots for the submitted version. The script rend
 - `01-controls-en.png`: English light theme, message slider and exact count, position, structure, and delay.
 - `02-partial-pt-BR.png`: Brazilian Portuguese dark theme, live collection progress and partial download.
 
-Generated screenshots are included in the AMO kit rather than tracked in Git. To regenerate them:
+The AMO kit includes the two full-page captures. The repository and source archive include four separate panel captures in `docs/` for the two READMEs. To regenerate both sets, run the following commands.
 
 ```bash
 python3 -m pip install playwright
 python3 -m playwright install firefox
 python3 scripts/capture-listing.py
+python3 scripts/capture-listing.py --readme
 python3 scripts/package.py
 ```
 

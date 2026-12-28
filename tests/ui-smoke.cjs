@@ -543,6 +543,20 @@ async function failureRetention(browser) {
     assert.equal(await activation.panel.locator('#warning').isVisible(), false, 'a later successful explicit activation clears the old warning');
     assert.deepEqual(activation.errors, []);
   } finally { await activation.page.close(); }
+  // Submit in the same event loop turn as the edit, before the preference write.
+  const pending = await createPage(browser, { channelCount: 2, runtimeOptions: { failPreferencesSet: true } });
+  try {
+    await pending.panel.locator('#start:enabled').waitFor();
+    await pending.panel.locator('#count').evaluate(input => {
+      input.value = '1';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.form.requestSubmit();
+    });
+    await waitFinished(pending.page);
+    await pending.panel.locator('#warning').filter({ hasText: 'Synthetic preferences write failure' }).waitFor();
+    assert.equal((await download(pending.page, pending.panel)).threads.length, 1);
+    assert.deepEqual(pending.errors, []);
+  } finally { await pending.page.close(); }
   const { page, panel, errors } = await createPage(browser, { channelCount: 2, runtimeOptions: { failCheckpoints: true, failEnd: true, failPreferencesSet: true } });
   try {
     // Reproduce a preference failure that arrives BEFORE collection starts.

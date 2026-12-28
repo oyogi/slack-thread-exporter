@@ -21,9 +21,12 @@ def source_files():
         "CONTRIBUTING.md", "DEVELOPMENT.md", "LICENSE", "PRIVACY.md", "PUBLISHING.md",
         "README.md", "README.en.md", "SECURITY.md", "VALIDATION.md", "package.json", "package-lock.json",
     }
-    repository_templates = {
+    repository_files = {
+        ".github/workflows/ci.yml",
         ".github/ISSUE_TEMPLATE/bug.yml", ".github/ISSUE_TEMPLATE/config.yml",
         ".github/ISSUE_TEMPLATE/feature.yml", ".github/PULL_REQUEST_TEMPLATE.md",
+        "docs/settings-en.png", "docs/progress-en.png",
+        "docs/settings-pt_BR.png", "docs/progress-pt_BR.png",
     }
     allowed_suffixes = {".js", ".cjs", ".py", ".svg", ".png", ".json", ".md", ".txt"}
     if (ROOT / ".git").exists():
@@ -38,7 +41,7 @@ def source_files():
         relative = file.relative_to(ROOT)
         if relative.as_posix() in SCREENSHOTS:
             continue
-        if relative.as_posix() in allowed_top or relative.as_posix() in repository_templates:
+        if relative.as_posix() in allowed_top or relative.as_posix() in repository_files:
             files.append(file)
         elif relative.parts[0] in allowed_roots and file.suffix in allowed_suffixes:
             if file.suffix == ".png" and relative.parts[:2] not in {("extension", "icons"), ("publishing", "assets")}:

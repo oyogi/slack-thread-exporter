@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Render current panel screenshots over invented Slack-like messages (no network)."""
+import argparse
 import base64
 import json
 import os
@@ -121,7 +122,27 @@ DECORATE = """locale => {
 }"""
 
 
+def capture_readme(page, panel, language):
+    """Show the settings and progress of the same four-thread export."""
+    docs = ROOT / "docs"
+    docs.mkdir(exist_ok=True)
+    panel.locator("#count").fill("4")
+    panel.locator("#loading-options summary").click()
+    page.locator(".demo-top").click()
+    view = panel.locator(".panel")
+    view.screenshot(path=docs / f"settings-{language}.png", animations="disabled")
+    panel.locator("#start").click()
+    panel.locator("#downloads").wait_for(state="visible", timeout=20000)
+    panel.locator("#summary").filter(has_text="4 replies" if language == "en" else "4 respostas").wait_for(timeout=15000)
+    page.mouse.move(20, 20)
+    view.screenshot(path=docs / f"progress-{language}.png", animations="disabled")
+    print(f"Captured {language} README panels with synthetic messages")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--readme", action="store_true", help="Generate the four README panels in docs/")
+    args = parser.parse_args()
     ASSETS.mkdir(parents=True, exist_ok=True)
     fixture = (ROOT / "tests/slack-fixture.cjs").read_text().replace(
         "module.exports = { installSlackFixture };", "")
@@ -134,7 +155,8 @@ def main():
             browser = playwright.firefox.launch()
         try:
             for language, locale, theme in (("en", "en-US", "light"), ("pt_BR", "pt-BR", "dark")):
-                page = browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme=theme)
+                page = browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme=theme,
+                                        device_scale_factor=2 if args.readme else 1)
                 page.route("**/*", lambda route: route.fulfill(content_type="text/html",
                     body='<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>')
                     if route.request.is_navigation_request() else route.abort())
@@ -151,6 +173,10 @@ def main():
                 panel = page.locator("#slack-thread-exporter-panel")
                 page.wait_for_function("!document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#start').disabled")
                 assert panel.evaluate("host => host.style.colorScheme") == theme
+                if args.readme:
+                    capture_readme(page, panel, language)
+                    page.close()
+                    continue
                 count = panel.locator("#count")
                 count.fill("50" if language == "en" else "4")
                 assert panel.locator("#count-range").input_value() == count.input_value()
