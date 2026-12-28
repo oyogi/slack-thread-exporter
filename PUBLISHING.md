@@ -1,6 +1,6 @@
 # Publicar no Firefox Add-ons (AMO)
 
-A candidata 1.6.2 usa a mesma identidade da extensão. O ZIP passou pelos testes no Firefox de desktop em português e inglês, com conversas fictícias. Antes de concluir, valide a integração com o Slack em um workspace de demonstração e forneça acesso privado aos revisores. **Este repositório não comprova publicação, assinatura ou aprovação da Mozilla.** O upload precisa ser feito pela conta Mozilla do mantenedor. O GitHub continua separado da extensão.
+A candidata 1.6.2 preserva a identidade da extensão. O ZIP passou nos testes do Firefox de desktop em português e inglês e na exportação de conversas fictícias em dois canais do Slack real. Antes do envio, verifique se o revisor consegue entrar por conta própria. Use a conta Mozilla do mantenedor para enviar o arquivo. O Developer Hub informa o andamento da revisão, assinatura e publicação.
 
 ## Pacotes
 
@@ -26,11 +26,11 @@ O ID mudou na versão **1.5.0** em relação às instalações temporárias anti
 
 ## Enviar
 
-1. Confira [VALIDATION.md](VALIDATION.md), execute `npm run lint` e teste o ZIP temporariamente no Firefox real. Prepare o workspace de demonstração seguindo [publishing/review-setup.md](publishing/review-setup.md). A automação usa somente dados fictícios; não certifica o DOM atual de um workspace real.
+1. Confira [VALIDATION.md](VALIDATION.md), execute `npm run lint` e teste o ZIP temporariamente no Firefox real. Siga o [roteiro de acesso para revisão](publishing/review-setup.md).
 2. Entre no [Developer Hub da Mozilla](https://addons.mozilla.org/developers/) com a conta do mantenedor e procure o ID `slack-thread-exporter@oyogi` nos seus complementos. Se já existir, envie a 1.6.2 como nova versão da mesma ficha. Para a primeira publicação, revise os termos e escolha **Submit a New Add-on → On this site**.
-3. Envie **`slack-thread-exporter-firefox-v1.6.2.zip`**. Selecione Firefox de desktop. Android não é declarado nesta versão.
+3. Envie **`slack-thread-exporter-firefox-v1.6.2.zip`**. Se houver um rascunho com um pacote anterior de mesmo nome, confira o arquivo antes de finalizar. A revisão testada tem 53.738 bytes e o SHA-256 indicado em [VALIDATION.md](VALIDATION.md). Selecione apenas o Firefox de desktop.
 4. Revise o resultado do validador do AMO. O resultado local de `web-ext lint` não substitui a validação e revisão da Mozilla.
-5. Preencha a página usando [inglês](publishing/listing.en.md) e [português](publishing/listing.pt-BR.md). Os resumos ficam abaixo de 250 caracteres. Categoria sugerida: **Other / Outros**, se disponível na lista atual.
+5. Preencha a página usando [inglês](publishing/listing.en.md) e [português](publishing/listing.pt-BR.md). Os resumos ficam abaixo de 250 caracteres. A categoria sugerida é **Social & Communication**.
 6. Use a licença MIT, a [política de privacidade](PRIVACY.md) e as [notas para revisores](publishing/reviewer-notes.md). Confira se a política corresponde à 1.6.2 antes de usar um endereço público. As políticas AMO exigem informações e credenciais de teste quando o funcionamento depende de login. Acrescente os dados de acesso do workspace de demonstração somente no campo privado **Notes for Reviewers**, nunca no GitHub ou nos ZIPs. Não use sua conta pessoal.
 7. Envie o ícone PNG de `publishing/assets/` e as capturas fictícias indicadas nos textos da página. Revise a prévia da página antes de concluir a submissão.
 8. Acompanhe o Developer Hub. Só anuncie instalação permanente e publique um link AMO depois de confirmar a página, o ID, a versão e o arquivo assinado fornecido pela Mozilla.

@@ -200,6 +200,26 @@ async function keyboardAndCollection(browser) {
     const edge = await panel.locator('.panel').evaluate(node => { const rect = node.getBoundingClientRect(); return { top: rect.top, right: rect.right, width: rect.width, viewport: innerWidth }; });
     assert.deepEqual(edge, { top: 0, right: 1440, width: 336, viewport: 1440 });
     await assertFocus(page, 'count');
+    // A messaging page can redirect unhandled printable keys to its compose box.
+    await page.evaluate(() => {
+      window.pageKeys = [];
+      for (const type of ['keydown', 'keypress', 'keyup']) {
+        document.addEventListener(type, event => {
+          if (!/^\d$/.test(event.key)) return;
+          window.pageKeys.push(event.type);
+          if (type === 'keydown') document.querySelector('#outside-focus-target').focus();
+        });
+      }
+    });
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('27');
+    assert.deepEqual(await page.evaluate(() => window.pageKeys), []);
+    await assertFocus(page, 'count');
+    assert.equal(await panel.locator('#count').inputValue(), '27');
+    await page.locator('#outside-focus-target').focus();
+    await page.keyboard.press('3');
+    assert.ok(await page.evaluate(() => window.pageKeys.includes('keydown')));
+    await panel.locator('#count').fill('10');
     await checkTargets(page, 'initial');
     await page.screenshot({ path: path.join(artifacts, 'panel-initial.png') });
     await page.keyboard.press('Tab'); await assertFocus(page, 'decrease');

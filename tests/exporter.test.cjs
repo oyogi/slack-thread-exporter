@@ -120,6 +120,58 @@ test('DOM parsing separates channel roots from an open thread and retains exact 
   assert.match(result.scrollable, /c-scrollbar__hider/);
 });
 
+test('a system notice after the newest conversation does not consume a parent slot', async t => {
+  const page = await fixturePage({ channelCount: 2, replyCount: 2, staticChannel: true });
+  t.after(() => page.close());
+  await page.evaluate(() => {
+    const notice = document.createElement('div');
+    notice.dataset.qa = 'message_container';
+    notice.dataset.msgTs = '1796000300.100000';
+    notice.innerHTML = '<div class="c-message__system_message">Sample member joined the channel</div>';
+    fixture.channelScroller.firstElementChild.append(notice);
+  });
+  const data = await collect(page, { count: 2 });
+  assert.deepEqual(data.threads.map(t => t.parent.text), ['Question summary 0', 'Question summary 1']);
+  assert.deepEqual(data.threads.map(t => t.replies.length), [2, 2]);
+  assert.equal(data.status, 'complete');
+});
+
+test('skip only empty system notices and break author inference across them', async t => {
+  const page = await fixturePage({ channelCount: 1, staticChannel: true });
+  t.after(() => page.close());
+  const result = await page.evaluate(() => {
+    const row = fixture.channelScroller.firstElementChild;
+    const insert = (n, html) => {
+      const node = document.createElement('div');
+      node.dataset.qa = 'message_container';
+      node.dataset.msgTs = '179600000' + n + '.123456';
+      node.innerHTML = html;
+      row.append(node);
+    };
+    const notice = '<span class="c-message__system_message">Example notice</span>';
+    insert(1, notice);
+    insert(2, '<div data-qa="message-text">Compact</div>');
+    insert(3, notice + '<div data-qa="message-text">Automated post</div>');
+    insert(4, notice + '<div class="c-file"><a href="https://example.org/file"></a></div>');
+    insert(5, notice + '<button data-qa="reply_bar_count">1 reply</button>');
+    insert(6, '<div data-qa="message-text"></div>');
+    insert(7, notice + '<button data-qa="message_expand">Show more</button>');
+    insert(8, notice);
+    row.lastElementChild.dataset.replyCount = '2';
+    const collector = new SlackExportCollector();
+    collector.result = { source: SlackExportDOM.channelContext() };
+    return collector.channelMessages().map(item => item.message);
+  });
+  assert.deepEqual(result.map(message => message.ts), [
+    '1796000000.100000', '1796000002.123456', '1796000003.123456', '1796000004.123456',
+    '1796000005.123456', '1796000006.123456', '1796000007.123456', '1796000008.123456',
+  ]);
+  assert.equal(result[1].author, null);
+  assert.equal(result[3].attachments[0].url, 'https://example.org/file');
+  assert.equal(result[6].truncated, true);
+  assert.equal(result[7].reply_count, 2);
+});
+
 test('rich text retains paragraphs, code, localized emoji, mentions, and links without action controls', async t => {
   const page = await fixturePage({ channelCount: 1 }, ['dom.js']);
   t.after(() => page.close());

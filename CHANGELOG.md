@@ -2,6 +2,8 @@
 
 ## 1.6.2
 
+- Exclude empty Slack system notices such as channel joins from the parent count. Preserve posts with message text, attachments or thread controls.
+- Keep keyboard input in the export panel from reaching Slack's message composer.
 - Keep unresolved settings warnings visible when starting or clearing a collection. A refused replacement also retains the previous save error.
 - Wait when a message's timestamp link and channel ID disagree. If a conflict appears during collection, keep verified messages and report the interruption.
 - Keep the export source URL limited to the workspace and channel. Message text and permalinks are unchanged.

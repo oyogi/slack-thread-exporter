@@ -972,7 +972,17 @@
       if (!event.target.matches(":active")) revealControl(event.target);
     }
   });
-  shadow.addEventListener("keydown", event => { if (event.key === "Escape" && !event.defaultPrevented && !panel.hidden && panel.contains(event.target)) { event.preventDefault(); event.stopPropagation(); minimize(); } });
+  // Slack redirects printable keys from the shadow host to its message composer.
+  // Keep native editing and focus navigation inside the controls intact.
+  for (const type of ["keydown", "keypress", "keyup"]) {
+    shadow.addEventListener(type, event => {
+      event.stopPropagation();
+      if (type === "keydown" && event.key === "Escape" && !event.defaultPrevented && !panel.hidden && panel.contains(event.target)) {
+        event.preventDefault();
+        minimize();
+      }
+    });
+  }
   function settingChanged(event) {
     preferencesTouched = true;
     const input = event.target;

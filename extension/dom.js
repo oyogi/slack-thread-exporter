@@ -348,11 +348,16 @@
     const countNode = replyButton || row.querySelector('[data-qa="reply_bar_count"]');
     const countAttr = row.getAttribute("data-reply-count");
     const replyCount = countAttr != null && /^\d+$/.test(countAttr) ? Number(countAttr) : parseCount(countNode?.textContent);
+    const truncated = getExpandButtons(row).length > 0;
+    // Channel notices such as joins have real timestamps but no conversation.
+    // Returning null also breaks compact-author inference across the notice.
+    if (!text && !replyButton && !replyCount && !truncated && row.querySelector(".c-message__system_message") &&
+        !row.querySelector(SELECTORS.attachments) && !row.closest(SELECTORS.thread)) return null;
     const edited = !!row.querySelector('[data-qa="message_edited"], .c-message__edited_label, .c-message_kit__edited');
     return {
       id: ts, ts, channel_id: channelId, author: explicit.author, author_id: explicit.author_id,
       author_inferred: inferred, text, permalink, thread_ts: threadTs,
-      reply_count: replyCount, attachments, edited, truncated: getExpandButtons(row).length > 0,
+      reply_count: replyCount, attachments, edited, truncated,
     };
   }
 
