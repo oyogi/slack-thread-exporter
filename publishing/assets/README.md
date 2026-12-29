@@ -1,18 +1,19 @@
 # Listing assets
 
-The listing icon is an original multicolor channel mark with a download arrow, not the official Slack logo. `extension/icons/icon.svg` is the runtime source; the PNG variants here are for the AMO listing (32, 64 and 128 pixels).
+The icon pairs a plum speech bubble with three message lines and a green download arrow. Firefox loads `extension/icons/icon.svg` for the toolbar and panel. The 32, 64 and 128 pixel PNGs use the same artwork for the listing.
 
-The two current 1280 × 800 screenshots use the real 1.5.3 panel and invented messages in a local Chromium fixture with mocked extension transport. They are not native Firefox or authenticated Slack screenshots.
+Generate both 1280 × 800 screenshots for the submitted version. The script renders the production panel with invented messages in Playwright Firefox and mocks extension transport.
 
 - `01-controls-en.png`: English light theme, message slider and exact count, position, structure, and delay.
 - `02-partial-pt-BR.png`: Brazilian Portuguese dark theme, live collection progress and partial download.
 
-Generated screenshots are included in the AMO kit rather than tracked in Git. To regenerate them:
+The AMO kit includes the two full-page captures. The two READMEs use separate images in `docs/` to show settings and progress in light and dark themes in each language. The source ZIP includes all eight panel images. To regenerate both sets, run the following commands.
 
 ```bash
 python3 -m pip install playwright
-python3 -m playwright install chromium
+python3 -m playwright install firefox
 python3 scripts/capture-listing.py
+python3 scripts/capture-listing.py --readme
 python3 scripts/package.py
 ```
 

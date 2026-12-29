@@ -2,6 +2,7 @@
 (() => {
   "use strict";
 
+  const channelRoute = /^https:\/\/app\.slack\.com\/client\/([A-Z0-9]+)\/([CDG][A-Z0-9]+)(?:[/?#]|$)/;
   const SELECTORS = Object.freeze({
     message: '[data-qa="message_container"]',
     channelList: '.p-message_pane .c-message_list',
@@ -63,6 +64,16 @@
     const outsideBody = node => !node.closest(SELECTORS.body);
     return selectAll(row, 'a.c-timestamp[href]').find(outsideBody) ||
       selectAll(row, 'a[href*="/archives/"][href*="/p"]').find(outsideBody);
+  }
+
+  // A recycled row can update its channel attribute before its timestamp link.
+  // Accept either on its own, but never combine conflicting channel identities.
+  function rowChannel(row, stamp = messageStamp(row)) {
+    const explicit = row.getAttribute("data-msg-channel-id");
+    const href = stamp?.getAttribute("href") || "";
+    const archive = /^(?:https:\/\/(?:[a-z0-9-]+\.)*slack\.com)?\/archives\/([CDG][A-Z0-9]+)\/p\d+(?:[/?#]|$)/i;
+    const linked = archive.exec(href)?.[1]?.toUpperCase();
+    return { id: explicit || linked || null, conflict: Boolean(explicit && linked && explicit !== linked) };
   }
 
   function timestampFor(row) {
@@ -135,33 +146,36 @@
 
   function channelContext(doc = document, locationLike = doc.location) {
     const url = String(locationLike?.href || locationLike || "");
-    const match = url.match(/\/client\/([A-Z0-9]+)\/([CDG][A-Z0-9]+)/i);
-    const list = findChannelList(doc);
-    const observedChannel = messageRows(list)[0]?.getAttribute("data-msg-channel-id");
-    const channelId = match?.[2] || observedChannel || null;
+    const match = channelRoute.exec(url);
+    if (!match) return { workspace_id: null, channel_id: null, channel_name: null, url };
+    const channelId = match[2];
     let nameNode = visibleFirst(selectAll(doc, '[data-qa="channel_name"]'));
     if (!nameNode) nameNode = visibleFirst(selectAll(doc, '[data-qa="channel_name_button"]'));
     if (!nameNode && channelId) {
       const sidebar = selectAll(doc, '[data-qa="channel-sidebar-channel"]')
-        .find(node => node.getAttribute("data-channel-id") === channelId || node.getAttribute("href")?.includes(channelId));
+        .find(node => node.getAttribute("data-channel-id") === channelId || node.getAttribute("href")?.split(/[?#]/)[0].split("/").includes(channelId));
       nameNode = sidebar?.querySelector('.p-channel_sidebar__name') || sidebar;
     }
-    return { workspace_id: match?.[1] || null, channel_id: channelId, channel_name: clean(nameNode?.textContent) || null, url };
+    // The source identifies the conversation. Do not copy incidental tab state
+    // such as an open thread, a query or a fragment into checkpoints and JSON.
+    const channelURL = `https://app.slack.com/client/${match[1]}/${channelId}`;
+    return { workspace_id: match[1], channel_id: channelId, channel_name: clean(nameNode?.textContent) || null, url: channelURL };
   }
 
   // A URL change can precede React replacing the old channel's message list.
   // In that gap, reading the old list would silently export the wrong channel.
   function channelReady(doc = document, locationLike = doc.location) {
-    const route = String(locationLike?.href || locationLike || "").match(/\/client\/([A-Z0-9]+)\/([CDG][A-Z0-9]+)/i);
+    const route = channelRoute.exec(String(locationLike?.href || locationLike || ""));
     if (!route) return false;
     const expected = route[2];
     const selected = doc.querySelector('[data-qa="channel-sidebar"]')?.getAttribute('data-qa-channel-sidebar-selected-item-id');
     if (selected && /^[CDG][A-Z0-9]+$/i.test(selected) && selected !== expected) return false;
     const list = findChannelList(doc);
     if (!list || hasLoadingMessages(list)) return false;
-    const ids = messageRows(list).map(row => row.getAttribute("data-msg-channel-id")).filter(Boolean);
-    if (ids.some(id => id !== expected)) return false;
-    return true;
+    return messageRows(list).every(row => {
+      const { id, conflict } = rowChannel(row);
+      return !conflict && (!id || id === expected);
+    });
   }
 
   function textFromNode(root) {
@@ -294,8 +308,13 @@
     if (row.getAttribute("data-qa-placeholder") === "true") return null;
     const ts = timestampFor(row);
     if (!ts) return null;
-    const channelId = row.getAttribute("data-msg-channel-id") || context.channel_id || null;
     const stamp = messageStamp(row);
+    const channel = rowChannel(row, stamp);
+    if (channel.conflict) {
+      const fallback = "A message link points to a different channel. Wait for Slack to load and try again.";
+      throw new Error(globalThis.SlackExportI18n?.t("collector_channel_conflict", fallback) || fallback);
+    }
+    const channelId = channel.id || context.channel_id || null;
     let permalink = absoluteURL(stamp?.getAttribute("href"), row.ownerDocument);
     // Build a link only when there is enough observed context to make one.
     if (!permalink && context.workspace_id && channelId) {
@@ -329,11 +348,16 @@
     const countNode = replyButton || row.querySelector('[data-qa="reply_bar_count"]');
     const countAttr = row.getAttribute("data-reply-count");
     const replyCount = countAttr != null && /^\d+$/.test(countAttr) ? Number(countAttr) : parseCount(countNode?.textContent);
+    const truncated = getExpandButtons(row).length > 0;
+    // Channel notices such as joins have real timestamps but no conversation.
+    // Returning null also breaks compact-author inference across the notice.
+    if (!text && !replyButton && !replyCount && !truncated && row.querySelector(".c-message__system_message") &&
+        !row.querySelector(SELECTORS.attachments) && !row.closest(SELECTORS.thread)) return null;
     const edited = !!row.querySelector('[data-qa="message_edited"], .c-message__edited_label, .c-message_kit__edited');
     return {
       id: ts, ts, channel_id: channelId, author: explicit.author, author_id: explicit.author_id,
       author_inferred: inferred, text, permalink, thread_ts: threadTs,
-      reply_count: replyCount, attachments, edited, truncated: getExpandButtons(row).length > 0,
+      reply_count: replyCount, attachments, edited, truncated,
     };
   }
 
@@ -344,7 +368,7 @@
     const rows = messageRows(panel);
     const referenced = new Set();
     for (const row of rows) {
-      const href = row.querySelector('a.c-timestamp[href]')?.getAttribute("href");
+      const href = messageStamp(row)?.getAttribute("href");
       if (!href) continue;
       try {
         const ts = canonicalTS(new URL(href, "https://app.slack.com/").searchParams.get("thread_ts"));

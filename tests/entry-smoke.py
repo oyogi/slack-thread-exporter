@@ -42,18 +42,18 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 ROOT = Path(__file__).resolve().parents[1]
 ADDON_ID = "slack-thread-exporter@oyogi"
 HOST_ID = "slack-thread-exporter-panel"
-URL = "https://app.slack.com/client/TEXAMPLE/C0ATDK81Z9N"
+URL = "https://app.slack.com/client/TEXAMPLE/CDEMOQUESTIONS"
 LOCALIZED = {
-    "en-US": {"title": "Slack export", "start": "Collect", "ready": "Ready to download.",
-              "summary": "2 / 2 threads · 4 replies", "download": "Download export",
-              "partial": "Download partial export",
+    "en-US": {"title": "Export threads", "start": "Collect", "ready": "Ready to download.",
+              "summary": "2 / 2 threads · 4 replies", "download": "Download JSON",
+              "partial": "Download partial JSON",
               "questions": "Questions + answers", "reviews": "Tasks + review feedback",
               "recovered": "Recovered export. Ready to download.",
               "interrupted": "Recovered partial export. Collection was interrupted.",
               "manual_stop": "Stopped by you"},
-    "pt-BR": {"title": "Exportação do Slack", "start": "Coletar", "ready": "Pronto para baixar.",
-              "summary": "2 / 2 conversas · 4 respostas", "download": "Baixar exportação",
-              "partial": "Baixar exportação parcial",
+    "pt-BR": {"title": "Exportar conversas", "start": "Coletar", "ready": "Pronto para baixar.",
+              "summary": "2 / 2 conversas · 4 respostas", "download": "Baixar JSON",
+              "partial": "Baixar JSON parcial",
               "questions": "Perguntas + respostas", "reviews": "Tarefas + pareceres",
               "recovered": "Exportação recuperada. Pronto para baixar.",
               "interrupted": "Exportação parcial recuperada. A coleta foi interrompida.",
@@ -103,13 +103,13 @@ class LocalFixture:
         # These page controls model ordinary Slack SPA navigation and focus.
         # They are fixture code only; no extension API is mocked or exposed.
         navigation = r"""
-          const channelId = location.pathname.split('/')[3] || 'C0ATDK81Z9N';
+          const channelId = location.pathname.split('/')[3] || 'CDEMOQUESTIONS';
           installSlackFixture({channelCount: 8, replyCount: 2, channelId});
           const navigation = document.createElement('nav');
           navigation.style.cssText = 'display:flex;gap:8px;padding:12px;max-width:860px;align-items:center';
           for (const [id, channel, name, label] of [
-            ['fixture-questions', 'C0ATDK81Z9N', 'fixture-questions', 'Questions'],
-            ['fixture-reviews', 'C0C4AKT9ZDK', 'fixture-reviews', 'Reviews'],
+            ['fixture-questions', 'CDEMOQUESTIONS', 'fixture-questions', 'Questions'],
+            ['fixture-reviews', 'GDEMOREVIEWS', 'fixture-reviews', 'Reviews'],
             ['fixture-other', 'CEXAMPLEOTHER', 'fixture-other', 'Other channel'],
           ]) {
             const button = document.createElement('button');
@@ -274,8 +274,8 @@ def source_panel(driver, source, idle=False):
 
 
 def panel_finished(shadow):
-    return (shadow.find_element(By.ID, "count").is_enabled()
-            and not shadow.find_element(By.ID, "form").get_property("hidden"))
+    state = shadow.find_element(By.CSS_SELECTOR, ".panel").get_attribute("data-state")
+    return state not in ("running", "stopping") and shadow.find_element(By.ID, "count").is_enabled()
 
 
 def captured(shadow):
@@ -296,6 +296,8 @@ def assert_tabs(driver, expected):
 
 def start_collection(shadow, quantity):
     wait_for(lambda: panel_finished(shadow))
+    if shadow.find_element(By.ID, "form").get_property("hidden"):
+        shadow.find_element(By.ID, "new-collection").click()
     count = shadow.find_element(By.ID, "count")
     count.clear()
     count.send_keys(str(quantity))
@@ -307,7 +309,7 @@ def navigate_channel(driver, shadow, route, mode):
     driver.find_element(By.ID, route).click()
     wait_for(lambda: route in shadow.find_element(By.ID, "source").get_property("textContent"))
     if mode:
-        assert mode in shadow.find_element(By.ID, "mode-note").get_property("textContent")
+        wait_for(lambda: mode in shadow.find_element(By.ID, "mode-note").get_property("textContent"))
     assert driver.execute_script("return document.activeElement.id;") == route, "SPA navigation stole page focus."
 
 
@@ -375,12 +377,18 @@ def download(driver, shadow, downloads):
     file = wait_for(lambda: next(iter(set(downloads.glob("*.json")) - before), None))
     wait_for(lambda: button.get_attribute("aria-busy") != "true")
     assert button.text == idle_label
-    return json.loads(file.read_text())
+    payload = json.loads(file.read_text(encoding="utf-8"))
+    assert file.name.endswith("-partial.json") == (payload["status"] != "complete")
+    wait_for(lambda: shadow.find_element(By.ID, "show-file").is_displayed())
+    assert_touch_target(driver, shadow.find_element(By.ID, "show-file"))
+    return payload
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--firefox", default=os.environ.get("FIREFOX_PATH"))
+    parser.add_argument("--headed", action="store_true", help="Show Firefox on the current desktop.")
+    parser.add_argument("--addon", type=Path, help="Install this packaged ZIP instead of zipping extension/ for the test.")
     parser.add_argument("--locale", choices=LOCALIZED, default="en-US",
                         help="Expected native Firefox UI locale; install that distribution or language pack first.")
     parser.add_argument("--screenshots", help="Optional directory for synthetic-data screenshots at 1280 × 800.")
@@ -424,7 +432,7 @@ def main():
         log = (folder / "firefox.log").open("w")
         # Firefox 159 replaced the command-line flag. Keep both for older ESR builds.
         process = subprocess.Popen(
-            [binary, "-headless", "-no-remote", "-profile", str(profile), "-marionette",
+            [binary, *([] if args.headed else ["-headless"]), "-no-remote", "-profile", str(profile), "-marionette",
              "--remote-allow-system-access", "about:blank"],
             stdout=log, stderr=log,
             env={**os.environ, "MOZ_HEADLESS_WIDTH": "1440", "MOZ_HEADLESS_HEIGHT": "1000",
@@ -459,16 +467,20 @@ def main():
                 "Use the matching Firefox distribution or installed language pack."
             )
             localized = LOCALIZED[args.locale]
-            addon = folder / "extension.zip"
-            with zipfile.ZipFile(addon, "w", zipfile.ZIP_DEFLATED) as archive:
-                for file in (ROOT / "extension").rglob("*"):
-                    if file.is_file():
-                        archive.write(file, file.relative_to(ROOT / "extension"))
+            addon = args.addon.resolve() if args.addon else folder / "extension.zip"
+            if not args.addon:
+                with zipfile.ZipFile(addon, "w", zipfile.ZIP_DEFLATED) as archive:
+                    for file in (ROOT / "extension").rglob("*"):
+                        if file.is_file():
+                            archive.write(file, file.relative_to(ROOT / "extension"))
             with zipfile.ZipFile(addon) as archive:
                 installed_manifest = json.loads(archive.read("manifest.json"))
             assert "activeTab" not in installed_manifest["permissions"]
             assert installed_manifest["host_permissions"] == ["https://app.slack.com/*"]
             assert Addons(driver).install(str(addon), temp=True) == ADDON_ID
+            if args.headed:
+                assert not chrome(driver, "return Services.appinfo.isHeadless;"), "Firefox is running headless."
+            print(f"Firefox {native_locale}: {addon.name} v{installed_manifest['version']} (headed={args.headed})", flush=True)
             viewport(driver)
             driver.navigate(URL)
             wait_for(lambda: driver.find_element(By.CSS_SELECTOR, '.p-message_pane [data-qa="message_container"]'))
@@ -490,6 +502,12 @@ def main():
             assert shadow.find_element(By.ID, "title").text == localized["title"]
             assert shadow.find_element(By.ID, "start").text == localized["start"]
             assert shadow.find_element(By.ID, "count").get_property("value") == "10"
+            for control, expected in [("increase", "11"), ("decrease", "10")]:
+                step = shadow.find_element(By.ID, control)
+                assert_touch_target(driver, step)
+                step.click()
+                assert shadow.find_element(By.ID, "count").get_property("value") == expected
+                assert shadow.find_element(By.ID, "count-range").get_property("value") == expected
             assert shadow.find_element(By.ID, "delay").get_property("value") == "500"
             assert not shadow.find_elements(By.CSS_SELECTOR, "select")
 
@@ -519,11 +537,14 @@ def main():
 
             # The fixture's ordinary page buttons perform SPA navigation. The
             # extension must follow source/mode without another toolbar click.
-            assert shadow.find_element(By.ID, "mode-field").get_property("hidden")
-            navigate_channel(driver, shadow, "fixture-reviews", localized["reviews"])
-            assert shadow.find_element(By.ID, "mode-field").get_property("hidden")
+            assert shadow.find_element(By.ID, "mode-threads").is_selected()
+            loading.find_element(By.CSS_SELECTOR, "summary").click()
+            shadow.find_element(By.ID, "mode-questions").click()
+            navigate_channel(driver, shadow, "fixture-reviews", None)
+            wait_for(lambda: shadow.find_element(By.ID, "mode-threads").is_selected())
+            shadow.find_element(By.ID, "mode-reviews").click()
             navigate_channel(driver, shadow, "fixture-other", None)
-            wait_for(lambda: not shadow.find_element(By.ID, "mode-field").get_property("hidden"))
+            wait_for(lambda: shadow.find_element(By.ID, "mode-threads").is_selected())
             messages = shadow.find_element(By.ID, "mode-threads")
             questions = shadow.find_element(By.ID, "mode-questions")
             reviews = shadow.find_element(By.ID, "mode-reviews")
@@ -538,7 +559,8 @@ def main():
             for element in (messages, questions, reviews):
                 assert_touch_target(driver, element)
             navigate_channel(driver, shadow, "fixture-questions", localized["questions"])
-            assert shadow.find_element(By.ID, "mode-field").get_property("hidden")
+            loading.find_element(By.CSS_SELECTOR, "summary").click()
+            assert not shadow.find_element(By.ID, "mode-field").is_displayed()
 
             # Minimized navigation and React-style removal must not reopen the
             # panel or take focus from the page's invented draft input.
@@ -576,6 +598,10 @@ def main():
             assert shadow.find_element(By.ID, "status").get_property("textContent") == localized["ready"]
             assert_tabs(driver, expected_tabs)
             driver.switch_to_window(source, focus=True)
+            assert not shadow.find_element(By.ID, "progress").is_displayed()
+            assert not shadow.find_element(By.ID, "form").is_displayed()
+            assert shadow.find_element(By.ID, "new-collection").get_attribute("aria-expanded") == "false"
+            assert_touch_target(driver, shadow.find_element(By.ID, "new-collection"))
             screenshot(driver, args.screenshots, "02-complete")
             print(f"PASS: native {native_locale} panel completed 2 parents and 4 replies while Slack was hidden, without opening tabs.", flush=True)
 

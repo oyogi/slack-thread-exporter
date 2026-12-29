@@ -4,8 +4,8 @@
 // Windowed rendering removes off-screen rows, exercising the exporter's handling
 // of Slack's virtual lists instead of testing only a static HTML page.
 function installSlackFixture(options = {}) {
-  const channelId = options.channelId || 'C0ATDK81Z9N';
-  const workspaceId = 'TEXAMPLE';
+  let channelId = options.channelId || 'CDEMOQUESTIONS';
+  const workspaceId = options.workspaceId || 'TEXAMPLE';
   const channelCount = options.channelCount ?? 8;
   const replyCount = options.replyCount ?? 2;
   const channelRowHeight = 142;
@@ -62,7 +62,8 @@ function installSlackFixture(options = {}) {
     setChannel(newChannelId) {
       history.pushState({}, '', `/client/${workspaceId}/${newChannelId}`);
       document.querySelector('[data-qa="channel_name"]').textContent = 'different-channel';
-      document.querySelectorAll('.p-message_pane [data-msg-channel-id]').forEach(node => node.setAttribute('data-msg-channel-id', newChannelId));
+      channelId = newChannelId;
+      renderChannel();
     },
   };
 

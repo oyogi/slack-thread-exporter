@@ -20,6 +20,6 @@ body:
   - type: input
     attributes:
       label: Extension, Firefox and system versions / Versões da extensão, do Firefox e do sistema
-      placeholder: 1.5.3, Firefox 153, Fedora 45
+      placeholder: 1.6.3, Firefox 153, Fedora 45
     validations:
       required: true

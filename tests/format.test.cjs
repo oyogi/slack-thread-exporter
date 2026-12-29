@@ -15,11 +15,11 @@ function message(ts, text, extras = {}) {
   return { id: ts, ts, author: 'Example author', author_id: 'UEXAMPLE', text, permalink: 'https://example.slack.com/archives/CEXAMPLE/p1796000000123456', reply_count: null, attachments: [], edited: false, ...extras };
 }
 
-function dataset(channelId = 'C0ATDK81Z9N') {
+function dataset(channelId = 'CDEMOQUESTIONS', mode = 'questions') {
   return {
     schema_version: '1.0', exported_at: '2026-12-05T12:00:00.000Z',
     source: { workspace_id: 'TEXAMPLE', channel_id: channelId, channel_name: 'fixture', url: `https://app.slack.com/client/TEXAMPLE/${channelId}` },
-    selection: { requested_count: 1, position: 'latest', mode: 'auto' },
+    selection: { requested_count: 1, position: 'latest', mode },
     status: 'complete', stop_reason: 'requested_count_collected', warnings: [],
     threads: [{
       parent: message('1796000000.123456', 'Question summary'),
@@ -29,11 +29,16 @@ function dataset(channelId = 'C0ATDK81Z9N') {
   };
 }
 
-test('known channel mappings are automatic and explicit mode overrides remain available', () => {
-  assert.equal(format.resolveMode('C0ATDK81Z9N', 'auto'), 'questions');
-  assert.equal(format.resolveMode('C0C4AKT9ZDK', 'auto'), 'reviews');
-  assert.equal(format.resolveMode('CUNRECOGNIZED', 'auto'), 'threads');
-  assert.equal(format.resolveMode('C0C4AKT9ZDK', 'questions'), 'questions');
+test('auto uses ordinary threads in any workspace and preserves an explicit layout in older exports', () => {
+  for (const id of ['CDEMOQUESTIONS', 'GDEMOREVIEWS', 'DDEMODIRECT']) {
+    const raw = dataset(id, 'auto');
+    const result = JSON.parse(format.toJSON(raw));
+    assert.equal(result.export_mode, 'threads');
+    assert.deepEqual(result.threads, raw.threads);
+    assert.equal(format.enrich({ ...raw, export_mode: 'reviews' }).export_mode, 'reviews');
+    raw.selection.mode = 'questions';
+    assert.equal(format.enrich({ ...raw, export_mode: 'reviews' }).export_mode, 'questions');
+  }
 });
 
 test('question mapping uses first chronological reply and preserves original parent/reply data', () => {
@@ -65,7 +70,7 @@ test('timestamp ordering compares decimal strings accurately across lengths and 
 });
 
 test('review mapping preserves every feedback reply without manufacturing an approval verdict', () => {
-  const raw = dataset('C0C4AKT9ZDK');
+  const raw = dataset('GDEMOREVIEWS', 'reviews');
   const result = local(format.enrich(raw));
   assert.equal(result.export_mode, 'reviews');
   assert.equal(result.threads[0].task.text, 'Question summary');
@@ -128,4 +133,14 @@ test('repeated enrichment is stable and export filenames cannot escape the downl
   const filename = format.filename(raw, 'json');
   assert.match(filename, /^slack-[A-Za-z0-9_-]+\.json$/);
   assert.doesNotMatch(filename, /\.\.|[\\/]/);
+});
+
+test('download names preserve accented channel names and distinguish unfinished snapshots', () => {
+  const data = { source: { channel_name: '#revisão-técnica', channel_id: 'CDEMO' }, threads: [{}] };
+  for (const status of ['partial', 'stopped', 'running']) {
+    assert.match(format.filename({ ...data, status }), /^slack-revisao-tecnica-1-threads-\d+T\d+Z-partial\.json$/);
+  }
+  assert.doesNotMatch(format.filename({ ...data, status: 'complete' }), /-partial\.json$/);
+  data.source.channel_name = '設計';
+  assert.match(format.filename(data), /^slack-CDEMO-/);
 });

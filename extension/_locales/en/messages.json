@@ -9,7 +9,7 @@
     "message": "Slack Thread Exporter"
   },
   "appTitle": {
-    "message": "Slack export"
+    "message": "Export threads"
   },
   "autosaveFailed": {
     "message": "Autosave failed. Keep this Slack tab open and download the result here if saving remains unavailable. $1"
@@ -78,7 +78,7 @@
     "message": "The latest progress could not be saved on this device. Keep the Slack tab open and download from its panel; the last saved snapshot is still available."
   },
   "background_saved_title": {
-    "message": "Slack export saved on this device"
+    "message": "Export ready. Open the panel to download the JSON file."
   },
   "background_snapshot_too_large": {
     "message": "This export is too large to save. Stop and download from the Slack panel."
@@ -122,11 +122,14 @@
   "beginFailedPrevious": {
     "message": "Could not start. Your previous export is still available."
   },
+  "channelLoading": {
+    "message": "Waiting for Slack to load this channel…"
+  },
   "checkChannelMessages": {
     "message": "Check that the channel's messages are visible, then try again."
   },
   "clearSavedExport": {
-    "message": "Clear saved export"
+    "message": "Clear saved copy"
   },
   "clearSavedFailed": {
     "message": "Could not clear the saved export. $1"
@@ -145,6 +148,9 @@
   },
   "collectingPageTitle": {
     "message": "Collecting · Slack export"
+  },
+  "collectionOptions": {
+    "message": "Collection options"
   },
   "collectionStoppedEmpty": {
     "message": "Collection stopped before any messages were captured."
@@ -254,6 +260,9 @@
   "collector_unverified_reply": {
     "message": "A reply without verifiable thread membership was skipped while the parent was offscreen."
   },
+  "collector_channel_conflict": {
+    "message": "A message link points to a different channel. Wait for Slack to load and try again."
+  },
   "collector_wrong_channel": {
     "message": "A message from a different channel appeared in the thread."
   },
@@ -276,7 +285,7 @@
     "message": "The download could not be started."
   },
   "downloadExport": {
-    "message": "Download export"
+    "message": "Download JSON"
   },
   "downloadFailed": {
     "message": "Download failed. $1"
@@ -285,10 +294,10 @@
     "message": "Download could not start. Your export is still available."
   },
   "downloadPartialExport": {
-    "message": "Download partial export"
+    "message": "Download partial JSON"
   },
   "downloadRequested": {
-    "message": "Export download requested."
+    "message": "Download requested."
   },
   "exportCount": {
     "message": "Export: $1 / $2"
@@ -378,10 +387,10 @@
     "message": "Export Slack messages and replies to a local JSON file."
   },
   "messagesCollected": {
-    "message": "Messages collected"
+    "message": "Threads processed"
   },
   "messagesLabel": {
-    "message": "Messages"
+    "message": "Parent messages"
   },
   "minimize": {
     "message": "Minimize"
@@ -549,13 +558,13 @@
     "message": "Could not stop collection. $1"
   },
   "stopKeepPartial": {
-    "message": "Stop & keep partial"
+    "message": "Stop and keep results"
   },
   "stoppedBeforeMessages": {
     "message": "Stopped before any messages were collected."
   },
   "stoppedReady": {
-    "message": "Stopped. Captured messages are ready."
+    "message": "Stopped. Partial export ready."
   },
   "stopping": {
     "message": "Stopping…"
@@ -593,7 +602,67 @@
   "wrongRunTab": {
     "message": "This collection does not belong to this Slack tab."
   },
-  "channelLoading": {
-    "message": "Waiting for Slack to load this channel…"
+  "background_partial_title": {
+    "message": "Partial export available. Open the panel to download the JSON file."
+  },
+  "partialThreadsReady": {
+    "message": "Partial export · $1 of $2"
+  },
+  "replyLimitHint": {
+    "message": "Replies are counted separately."
+  },
+  "collector_thread_loading_timeout": {
+    "message": "Some replies were still loading. Only the replies already available were saved."
+  },
+  "oneThreadReady": {
+    "message": "1 thread ready"
+  },
+  "newCollection": {
+    "message": "New collection"
+  },
+  "replaceSavedNote": {
+    "message": "The first saved message replaces the previous copy in this panel. Downloads are kept."
+  },
+  "singleThreadOneReply": {
+    "message": "$1 / $2 thread · $3 reply"
+  },
+  "singleThreadReplies": {
+    "message": "$1 / $2 thread · $3 replies"
+  },
+  "keptPreviousResult": {
+    "message": "No messages were saved in the new collection. Your previous export is still available."
+  },
+  "background_result_changed": {
+    "message": "Another tab saved a different result. Review it before starting a new collection."
+  },
+  "background_checkpoint_kept": {
+    "message": "The last checkpoint was kept because the final result was empty."
+  },
+  "background_folder_unavailable": {
+    "message": "Open Downloads in Firefox to locate this file."
+  },
+  "showInFolder": {
+    "message": "Show in folder"
+  },
+  "jsonSaved": {
+    "message": "JSON saved"
+  },
+  "partialJsonSaved": {
+    "message": "Partial JSON saved"
+  },
+  "downloadInterrupted": {
+    "message": "Download interrupted. Your export is available to try again."
+  },
+  "downloadPending": {
+    "message": "Waiting for Firefox to finish the download…"
+  },
+  "collectionFinished": {
+    "message": "Collection complete."
+  },
+  "addMessage": {
+    "message": "Increase by one message"
+  },
+  "subtractMessage": {
+    "message": "Decrease by one message"
   }
 }

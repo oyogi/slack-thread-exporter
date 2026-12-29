@@ -9,7 +9,7 @@
     "message": "Slack Thread Exporter"
   },
   "appTitle": {
-    "message": "Exportação do Slack"
+    "message": "Exportar conversas"
   },
   "autosaveFailed": {
     "message": "O salvamento automático falhou. Mantenha esta aba do Slack aberta e baixe o resultado por aqui se o salvamento continuar indisponível. $1"
@@ -78,7 +78,7 @@
     "message": "Não foi possível salvar o progresso mais recente neste dispositivo. Mantenha a aba do Slack aberta e baixe pelo painel da extensão; a última cópia salva continua disponível."
   },
   "background_saved_title": {
-    "message": "Exportação do Slack salva neste dispositivo"
+    "message": "Exportação pronta. Abra o painel para baixar o JSON."
   },
   "background_snapshot_too_large": {
     "message": "Esta exportação é grande demais para salvar. Pare a coleta e baixe pelo painel no Slack."
@@ -122,11 +122,14 @@
   "beginFailedPrevious": {
     "message": "Não foi possível iniciar. Sua exportação anterior continua disponível."
   },
+  "channelLoading": {
+    "message": "Aguardando o Slack carregar este canal…"
+  },
   "checkChannelMessages": {
     "message": "Verifique se as mensagens do canal estão visíveis e tente novamente."
   },
   "clearSavedExport": {
-    "message": "Apagar exportação salva"
+    "message": "Apagar cópia salva"
   },
   "clearSavedFailed": {
     "message": "Não foi possível apagar a exportação salva. $1"
@@ -145,6 +148,9 @@
   },
   "collectingPageTitle": {
     "message": "Coletando · Exportação do Slack"
+  },
+  "collectionOptions": {
+    "message": "Opções da coleta"
   },
   "collectionStoppedEmpty": {
     "message": "A coleta terminou antes de obter mensagens."
@@ -254,6 +260,9 @@
   "collector_unverified_reply": {
     "message": "Uma resposta foi ignorada porque a mensagem principal estava fora da área carregada e não foi possível confirmar a qual thread ela pertencia."
   },
+  "collector_channel_conflict": {
+    "message": "O link de uma mensagem aponta para outro canal. Aguarde o Slack carregar e tente novamente."
+  },
   "collector_wrong_channel": {
     "message": "Uma mensagem de outro canal apareceu na thread."
   },
@@ -276,7 +285,7 @@
     "message": "Não foi possível iniciar o download."
   },
   "downloadExport": {
-    "message": "Baixar exportação"
+    "message": "Baixar JSON"
   },
   "downloadFailed": {
     "message": "O download falhou. $1"
@@ -285,10 +294,10 @@
     "message": "O download não pôde iniciar. Sua exportação continua disponível."
   },
   "downloadPartialExport": {
-    "message": "Baixar exportação parcial"
+    "message": "Baixar JSON parcial"
   },
   "downloadRequested": {
-    "message": "Download da exportação solicitado."
+    "message": "Download solicitado."
   },
   "exportCount": {
     "message": "Exportação: $1 / $2"
@@ -378,10 +387,10 @@
     "message": "Exporte mensagens e respostas do Slack para um arquivo JSON local."
   },
   "messagesCollected": {
-    "message": "Mensagens coletadas"
+    "message": "Conversas processadas"
   },
   "messagesLabel": {
-    "message": "Mensagens"
+    "message": "Mensagens principais"
   },
   "minimize": {
     "message": "Minimizar"
@@ -549,13 +558,13 @@
     "message": "Não foi possível parar a coleta. $1"
   },
   "stopKeepPartial": {
-    "message": "Parar e manter parcial"
+    "message": "Parar e manter os dados"
   },
   "stoppedBeforeMessages": {
     "message": "A coleta foi parada antes de obter mensagens."
   },
   "stoppedReady": {
-    "message": "Coleta parada. As mensagens coletadas estão prontas."
+    "message": "Coleta interrompida. Exportação parcial pronta."
   },
   "stopping": {
     "message": "Parando…"
@@ -593,7 +602,67 @@
   "wrongRunTab": {
     "message": "Esta coleta não pertence a esta aba do Slack."
   },
-  "channelLoading": {
-    "message": "Aguardando o Slack carregar este canal…"
+  "background_partial_title": {
+    "message": "Exportação parcial disponível. Abra o painel para baixar o JSON."
+  },
+  "partialThreadsReady": {
+    "message": "Exportação parcial · $1 de $2"
+  },
+  "replyLimitHint": {
+    "message": "Respostas não entram no limite."
+  },
+  "collector_thread_loading_timeout": {
+    "message": "Algumas respostas ainda estavam carregando. Só as respostas disponíveis foram salvas."
+  },
+  "oneThreadReady": {
+    "message": "1 conversa pronta"
+  },
+  "newCollection": {
+    "message": "Nova coleta"
+  },
+  "replaceSavedNote": {
+    "message": "A primeira mensagem salva substitui a cópia do painel. Seus arquivos baixados ficam na pasta."
+  },
+  "singleThreadOneReply": {
+    "message": "$1 / $2 conversa · $3 resposta"
+  },
+  "singleThreadReplies": {
+    "message": "$1 / $2 conversa · $3 respostas"
+  },
+  "keptPreviousResult": {
+    "message": "A nova coleta não salvou mensagens. Mantivemos a exportação anterior."
+  },
+  "background_result_changed": {
+    "message": "Outra aba salvou uma nova exportação. Confira o resultado antes de iniciar outra coleta."
+  },
+  "background_checkpoint_kept": {
+    "message": "A coleta terminou sem mensagens novas. Mantivemos a última cópia desta coleta."
+  },
+  "background_folder_unavailable": {
+    "message": "Abra os Downloads do Firefox para localizar o arquivo."
+  },
+  "showInFolder": {
+    "message": "Mostrar na pasta"
+  },
+  "jsonSaved": {
+    "message": "JSON salvo"
+  },
+  "partialJsonSaved": {
+    "message": "JSON parcial salvo"
+  },
+  "downloadInterrupted": {
+    "message": "Download interrompido. Sua exportação continua disponível para tentar de novo."
+  },
+  "downloadPending": {
+    "message": "Aguardando o Firefox concluir o download…"
+  },
+  "collectionFinished": {
+    "message": "Coleta concluída."
+  },
+  "addMessage": {
+    "message": "Aumentar uma mensagem"
+  },
+  "subtractMessage": {
+    "message": "Diminuir uma mensagem"
   }
 }

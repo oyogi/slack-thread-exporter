@@ -16,13 +16,23 @@ SCREENSHOTS = ("publishing/assets/01-controls-en.png", "publishing/assets/02-par
 def source_files():
     """Use the reviewed Git index when present; exclude generated/user files."""
     allowed_roots = {"extension", "tests", "scripts", "examples", "publishing"}
-    allowed_top = {".gitignore", "README.md", "README.en.md", "LICENSE", "DEVELOPMENT.md", "VALIDATION.md", "CHANGELOG.md", "PRIVACY.md", "PUBLISHING.md", "package.json", "package-lock.json"}
-    # Keep the source archive's README links usable without including arbitrary captures.
-    allowed_top.update({
-        "CONTRIBUTING.md", "SECURITY.md",
-        "docs/settings-en.png", "docs/progress-en.png",
-        "docs/settings-pt_BR.png", "docs/progress-pt_BR.png",
-    })
+    allowed_top = {
+        ".gitignore", "ACCESSIBILITY.md", "AGENTS.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md",
+        "CONTRIBUTING.md", "DEVELOPMENT.md", "LICENSE", "PRIVACY.md", "PUBLISHING.md",
+        "README.md", "README.en.md", "SECURITY.md", "VALIDATION.md", "package.json", "package-lock.json",
+    }
+    repository_files = {
+        ".github/workflows/ci.yml",
+        ".github/ISSUE_TEMPLATE/bug.yml", ".github/ISSUE_TEMPLATE/config.yml",
+        ".github/ISSUE_TEMPLATE/feature.yml", ".github/PULL_REQUEST_TEMPLATE.md",
+    }
+    readme_captures = {
+        f"docs/{view}-{locale}{theme}.png"
+        for view in ("settings", "progress")
+        for locale in ("en", "pt_BR")
+        for theme in ("", "-dark")
+    }
+    allowed_paths = allowed_top | repository_files | readme_captures
     allowed_suffixes = {".js", ".cjs", ".py", ".svg", ".png", ".json", ".md", ".txt"}
     if (ROOT / ".git").exists():
         names = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
@@ -36,7 +46,7 @@ def source_files():
         relative = file.relative_to(ROOT)
         if relative.as_posix() in SCREENSHOTS:
             continue
-        if str(relative) in allowed_top:
+        if relative.as_posix() in allowed_paths:
             files.append(file)
         elif relative.parts[0] in allowed_roots and file.suffix in allowed_suffixes:
             if file.suffix == ".png" and relative.parts[:2] not in {("extension", "icons"), ("publishing", "assets")}:

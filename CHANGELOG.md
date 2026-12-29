@@ -1,7 +1,34 @@
 # Changelog
 
-## Unreleased
+## 1.6.3
 
+- Exclude empty Slack system notices such as channel joins from the parent count. Preserve posts with message text, attachments or thread controls.
+- Keep keyboard input in the export panel from reaching Slack's message composer.
+
+## 1.6.2
+
+- Keep unresolved settings warnings visible when starting or clearing a collection. A refused replacement also retains the previous save error.
+- Wait when a message's timestamp link and channel ID disagree. If a conflict appears during collection, keep verified messages and report the interruption.
+- Keep the export source URL limited to the workspace and channel. Message text and permalinks are unchanged.
+- Keep the saved result until the replacement writes its first parent. Recover the prior result after empty, stopped or interrupted replacements. A stale panel must review a newer result before replacing it.
+- Confirm download completion, preserve the export when Firefox interrupts a download, and offer **Show in folder** only after confirmation. The shortcut is scoped to one tab and its last completed download.
+- Add single-message adjustments to the slider, supporting keyboard and touch. Keep the original numeric input and range.
+
+## 1.6.1
+
+- Keep completed and partial results compact. **New collection** opens settings without replacing the current result.
+- Count a parent toward the progress bar after its replies have been processed. A live JSON snapshot can already include that parent.
+- Distinguish complete and partial results in the toolbar, minimized panel and download name. Preserve readable channel names when they contain accents.
+- Check Slack timestamp links when channel IDs are missing, ignore quoted links and reset author inference after skipped rows.
+- Wait for visible reply placeholders to settle. Keep a partial result when loading stalls and handle empty channels sooner.
+- Keep the stop and download actions accessible on short displays and limit background work when the panel is minimized.
+
+## 1.6.0
+
+- Default to ordinary threads in every workspace. A question or review layout chosen under Collection options is remembered locally for that channel.
+- Remove built-in channel IDs, distinguish real conversation routes from Slack navigation views, and avoid attributing a parent to a skipped row's author.
+- Group advanced settings together and underline the selected starting point.
+- Match the visible conversation’s light or dark background. Use a plum header, green export buttons and a speech bubble with a download arrow in the toolbar.
 - Treat counts such as “1 mil respostas” and “1 thousand replies” as unknown until an exact count is available.
 - Keep links quoted in messages and attachments separate from the message permalink.
 - Keep the focused control and its outline visible in short windows.

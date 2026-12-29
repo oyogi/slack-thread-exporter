@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Render current panel screenshots over invented Slack-like messages (no network)."""
+import argparse
 import base64
 import json
 import os
@@ -19,12 +20,6 @@ MOCK = r"""({catalog, locale, icon}) => {
     count: 10, position: 'latest', mode: 'threads', delayMs: 500, minimized: false
   }};
   window.__SlackExportPageId = 'demo-document';
-  window.testSlackLocation = { href: 'https://app.slack.com/client/TEXAMPLE/CDEMO',
-    pathname: '/client/TEXAMPLE/CDEMO' };
-  const move = url => { const next = new URL(url, testSlackLocation.href);
-    testSlackLocation.href = next.href; testSlackLocation.pathname = next.pathname; };
-  history.pushState = (_state, _title, url) => move(url);
-  history.replaceState = (_state, _title, url) => move(url);
   const attach = Element.prototype.attachShadow;
   Element.prototype.attachShadow = function(options) {
     return attach.call(this, { ...options, mode: 'open' });
@@ -81,6 +76,17 @@ body { background:#f5f6f8; color:#23252a; font:15px/1.5 Arial,sans-serif; margin
   background:transparent; padding:2px 0; font-size:13px; }
 [data-qa=threads_flexpane] { top:114px; left:600px; width:342px; background:white; border:1px solid #ddd; }
 .p-flexpane_header { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #ddd; }
+@media (prefers-color-scheme: dark) {
+  body, .p-message_pane, [data-qa=channel_name], [data-qa=threads_flexpane] {
+    color-scheme:dark; background:#1a1d21; color:#e8e9ea;
+  }
+  .c-virtual_list__item, [data-qa=channel_name], [data-qa=threads_flexpane], .p-flexpane_header {
+    border-color:#41454b;
+  }
+  [data-qa=message_sender_name] { color:#f1f1f2; }
+  .c-timestamp { color:#b7b9bc; }
+  [data-qa=reply_bar_count] { color:#81c9ff; }
+}
 """
 
 DECORATE = """locale => {
@@ -116,23 +122,49 @@ DECORATE = """locale => {
 }"""
 
 
+def capture_readme(page, panel, language, theme):
+    """Show the settings and progress of the same four-thread export."""
+    docs = ROOT / "docs"
+    docs.mkdir(exist_ok=True)
+    suffix = language + ("-dark" if theme == "dark" else "")
+    panel.locator("#count").fill("4")
+    panel.locator("#loading-options summary").click()
+    page.locator(".demo-top").click()
+    view = panel.locator(".panel")
+    view.screenshot(path=docs / f"settings-{suffix}.png", animations="disabled")
+    panel.locator("#start").click()
+    panel.locator("#downloads").wait_for(state="visible", timeout=20000)
+    panel.locator("#summary").filter(has_text="4 replies" if language == "en" else "4 respostas").wait_for(timeout=15000)
+    page.mouse.move(20, 20)
+    view.screenshot(path=docs / f"progress-{suffix}.png", animations="disabled")
+    print(f"Captured {language} {theme} README panels with synthetic messages")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--readme", action="store_true", help="Generate light and dark README panels in docs/")
+    args = parser.parse_args()
     ASSETS.mkdir(parents=True, exist_ok=True)
     fixture = (ROOT / "tests/slack-fixture.cjs").read_text().replace(
         "module.exports = { installSlackFixture };", "")
     icon = "data:image/svg+xml;base64," + base64.b64encode(
         (EXTENSION / "icons/icon.svg").read_bytes()).decode()
     with sync_playwright() as playwright:
-        options = {"headless": True, "args": ["--no-sandbox"]}
         if os.environ.get("CHROMIUM_PATH"):
-            options["executable_path"] = os.environ["CHROMIUM_PATH"]
-        browser = playwright.chromium.launch(**options)
+            browser = playwright.chromium.launch(executable_path=os.environ["CHROMIUM_PATH"])
+        else:
+            browser = playwright.firefox.launch()
         try:
-            for language, locale, theme in (("en", "en-US", "light"), ("pt_BR", "pt-BR", "dark")):
-                page = browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme=theme)
-                page.route("**/*", lambda route: route.abort())
-                page.goto("about:blank")
-                page.set_content('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>')
+            variants = [("en", "en-US", "light"), ("pt_BR", "pt-BR", "dark")]
+            if args.readme:
+                variants.extend([("en", "en-US", "dark"), ("pt_BR", "pt-BR", "light")])
+            for language, locale, theme in variants:
+                page = browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme=theme,
+                                        device_scale_factor=2 if args.readme else 1)
+                page.route("**/*", lambda route: route.fulfill(content_type="text/html",
+                    body='<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>')
+                    if route.request.is_navigation_request() else route.abort())
+                page.goto("https://app.slack.com/client/TEXAMPLE/CDEMO")
                 catalog = json.loads((EXTENSION / "_locales" / language / "messages.json").read_text())
                 page.evaluate(MOCK, {"catalog": catalog, "locale": locale, "icon": icon})
                 page.add_script_tag(content=fixture)
@@ -141,10 +173,14 @@ def main():
                 page.add_style_tag(content=FIXTURE_STYLE)
                 page.evaluate("fixture.channelScroller.scrollTop=fixture.channelScroller.scrollHeight")
                 for name in SCRIPTS:
-                    page.add_script_tag(content="(() => { const location = globalThis.testSlackLocation;\n" +
-                                        (EXTENSION / name).read_text() + "\n})();")
+                    page.add_script_tag(path=EXTENSION / name)
                 panel = page.locator("#slack-thread-exporter-panel")
                 page.wait_for_function("!document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#start').disabled")
+                assert panel.evaluate("host => host.style.colorScheme") == theme
+                if args.readme:
+                    capture_readme(page, panel, language, theme)
+                    page.close()
+                    continue
                 count = panel.locator("#count")
                 count.fill("50" if language == "en" else "4")
                 assert panel.locator("#count-range").input_value() == count.input_value()
@@ -157,7 +193,7 @@ def main():
                     panel.locator("#position-current").check()
                     panel.locator("#start").click()
                     panel.locator("#downloads").wait_for(state="visible", timeout=20000)
-                    page.wait_for_function("document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#summary').textContent.includes('2 respostas')", timeout=15000)
+                    page.wait_for_function("document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#summary').textContent.includes('4 respostas')", timeout=15000)
                     page.evaluate("document.querySelector('[data-qa=close_flexpane]')?.replaceChildren('Fechar')")
                     name = "02-partial-pt-BR.png"
                 page.screenshot(path=str(ASSETS / name), animations="disabled")

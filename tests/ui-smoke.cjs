@@ -16,7 +16,7 @@ const catalogs = Object.fromEntries(['en', 'pt_BR'].map(name => [name, JSON.pars
 const report = { scenarios: [], measurements: [] };
 function appText(key, values = []) { const item = catalogs[locale][key] || catalogs.en[key]; assert.ok(item, `Missing catalog key: ${key}`); return item.message.replace(/\$(\d+)/g, (match, n) => String(values[Number(n) - 1] ?? match)); }
 
-async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { width: 1440, height: 1000 }, runtimeOptions = {}, ...fixtureOptions } = {}) {
+async function createPage(browser, { channelId = 'CDEMOQUESTIONS', viewport = { width: 1440, height: 1000 }, runtimeOptions = {}, ...fixtureOptions } = {}) {
   const page = await browser.newPage({ viewport });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -40,7 +40,13 @@ async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { wid
     window.collectorStarts = [];
     window.progressReports = [];
     window.mockRuntime = { nextId: 0, checkpointActive: 0, checkpointMax: 0, checkpointCompleted: [], endInFlight: false, endCompleted: false };
-    window.storageData = { slackExportJob: options.job || null, slackExportPreferences: options.preferences || null };
+    window.storageData = {
+      'slackExportLayout:TEXAMPLE:CDEMOQUESTIONS': 'questions',
+      'slackExportLayout:TEXAMPLE:GDEMOREVIEWS': 'reviews',
+      ...options.layouts,
+      slackExportJob: options.job || null,
+      slackExportPreferences: options.preferences || null,
+    };
     Object.defineProperty(window, 'mockJob', { get: () => window.storageData.slackExportJob, set: value => { window.storageData.slackExportJob = value; } });
     const copy = value => value == null ? value : JSON.parse(JSON.stringify(value));
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms || 0));
@@ -54,6 +60,7 @@ async function createPage(browser, { channelId = 'C0ATDK81Z9N', viewport = { wid
       storage: {
         local: {
           get: async key => { if (window.mockOptions.failPreferencesGet) throw new Error('Synthetic preferences read failure.'); if (window.mockOptions.preferencesDelayMs) await wait(window.mockOptions.preferencesDelayMs); return { [key]: copy(window.storageData[key]) }; },
+          remove: async key => { delete window.storageData[key]; },
           set: async values => {
             if (window.mockOptions.failPreferencesSet) throw new Error('Synthetic preferences write failure.');
             window.preferenceWrites.push(copy(values));
@@ -160,10 +167,18 @@ async function assertFocus(page, expected, reason) { assert.equal(await activeCo
 async function send(page, message) { return page.evaluate(async data => { for (const listener of window.extensionMessageListeners) { const answer = listener(data); if (answer !== undefined) return await answer; } return null; }, message); }
 async function show(page, takeFocus = true) { await send(page, { type: 'SE_SHOW', focus: takeFocus }); }
 async function setFastDelay(panel) { const details = panel.locator('#loading-options'); if (!(await details.evaluate(node => node.open))) await details.locator('summary').click(); await panel.locator('#delay').focus(); await panel.locator('#delay').press('Home'); assert.equal(await panel.locator('#delay').inputValue(), '300'); }
-async function waitFinished(page) { await page.waitForFunction(() => { const root = document.querySelector('#slack-thread-exporter-panel').shadowRoot; return window.activeCollector && !window.activeCollector.running && window.mockRuntime.endCompleted && !root.querySelector('#form').hidden; }, undefined, { timeout: 30000 }); }
+async function waitFinished(page) { await page.waitForFunction(() => { const root = document.querySelector('#slack-thread-exporter-panel').shadowRoot; return window.activeCollector && !window.activeCollector.running && window.mockRuntime.endCompleted && !['running', 'stopping'].includes(root.querySelector('.panel').dataset.state); }, undefined, { timeout: 30000 }); }
 async function waitStatus(page, text) { await page.waitForFunction(value => document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#status').textContent === value, text, { timeout: 10000 }); }
 async function download(page, panel) { const count = await page.evaluate(() => window.downloadMessages.length); await panel.locator('#json').click(); await page.waitForFunction(before => window.downloadMessages.length > before, count); return JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text)); }
-async function start(panel, count = 1) { await panel.locator('#count').fill(String(count)); await setFastDelay(panel); await panel.locator('#start').click(); }
+async function openCollectionForm(panel) {
+  if (await panel.locator('#form').isHidden()) await panel.locator('#new-collection').click();
+}
+async function start(panel, count = 1) {
+  await openCollectionForm(panel);
+  await panel.locator('#count').fill(String(count));
+  await setFastDelay(panel);
+  await panel.locator('#start').click();
+}
 async function checkTargets(page, scenario) {
   const measurements = await page.evaluate(() => { const root = document.querySelector('#slack-thread-exporter-panel').shadowRoot; return [...root.querySelectorAll('button,input,summary')].filter(node => node.getClientRects().length).map(node => { const rect = node.getBoundingClientRect(); const label = root.querySelector(`label[for="${node.id}"]`); return { id: node.id || node.tagName.toLowerCase(), width: rect.width, height: rect.height, name: node.getAttribute('aria-label') || root.getElementById(node.getAttribute('aria-labelledby'))?.textContent.trim() || label?.textContent.trim() || node.textContent.trim() }; }); });
   for (const control of measurements) { assert.ok(control.width >= 44 && control.height >= 44, `${scenario}: ${control.id} target is ${control.width}×${control.height}`); assert.ok(control.name, `${control.id} needs a label`); }
@@ -185,21 +200,50 @@ async function keyboardAndCollection(browser) {
     const edge = await panel.locator('.panel').evaluate(node => { const rect = node.getBoundingClientRect(); return { top: rect.top, right: rect.right, width: rect.width, viewport: innerWidth }; });
     assert.deepEqual(edge, { top: 0, right: 1440, width: 336, viewport: 1440 });
     await assertFocus(page, 'count');
+    // A messaging page can redirect unhandled printable keys to its compose box.
+    await page.evaluate(() => {
+      window.pageKeys = [];
+      for (const type of ['keydown', 'keypress', 'keyup']) {
+        document.addEventListener(type, event => {
+          if (!/^\d$/.test(event.key)) return;
+          window.pageKeys.push(event.type);
+          if (type === 'keydown') document.querySelector('#outside-focus-target').focus();
+        });
+      }
+    });
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('27');
+    assert.deepEqual(await page.evaluate(() => window.pageKeys), []);
+    await assertFocus(page, 'count');
+    assert.equal(await panel.locator('#count').inputValue(), '27');
+    await page.locator('#outside-focus-target').focus();
+    await page.keyboard.press('3');
+    assert.ok(await page.evaluate(() => window.pageKeys.includes('keydown')));
+    await panel.locator('#count').fill('10');
     await checkTargets(page, 'initial');
     await page.screenshot({ path: path.join(artifacts, 'panel-initial.png') });
+    await page.keyboard.press('Tab'); await assertFocus(page, 'decrease');
+    await page.keyboard.press('Enter');
+    assert.equal(await panel.locator('#count').inputValue(), '9');
+    assert.equal(await panel.locator('#count-range').inputValue(), '9');
     await page.keyboard.press('Tab'); await assertFocus(page, 'count-range');
+    await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');
     assert.equal(await panel.locator('#count').inputValue(), '11');
     await page.keyboard.press('Home');
     assert.equal(await panel.locator('#count').inputValue(), '1');
     await page.keyboard.press('End');
     assert.equal(await panel.locator('#count').inputValue(), '1000');
+    await page.keyboard.press('Tab'); await assertFocus(page, 'increase');
+    await page.keyboard.press('Space');
+    assert.equal(await panel.locator('#count').inputValue(), '1000');
+    assert.equal(await panel.locator('#increase').getAttribute('aria-disabled'), 'true');
     await page.keyboard.press('Tab'); await assertFocus(page, 'position-latest');
     await page.keyboard.press('ArrowRight'); assert.equal(await panel.locator('#position-current').isChecked(), true);
-    assert.equal(await panel.locator('#position-segments').evaluate(node => node.style.getPropertyValue('--index')), '1');
     await page.keyboard.press('ArrowLeft'); assert.equal(await panel.locator('#position-latest').isChecked(), true);
     await page.keyboard.press('Tab'); await assertFocus(page, 'summary');
-    await page.keyboard.press('Enter'); await page.keyboard.press('Tab'); await assertFocus(page, 'delay');
+    await page.keyboard.press('Enter'); await page.keyboard.press('Tab'); await assertFocus(page, 'mode-questions');
+    await page.keyboard.press('Tab'); await assertFocus(page, 'delay');
     await page.keyboard.press('ArrowRight'); assert.equal(await panel.locator('#delay').inputValue(), '600');
     assert.equal(await panel.locator('#delay-value').innerText(), appText('delayValue', [600]));
     await page.keyboard.press('ArrowLeft'); assert.equal(await panel.locator('#delay').inputValue(), '500');
@@ -217,12 +261,17 @@ async function keyboardAndCollection(browser) {
     await page.screenshot({ path: path.join(artifacts, 'panel-collecting.png') });
     const partial = await download(page, panel);
     assert.equal(partial.status, 'partial'); assert.equal(partial.stop_reason, 'in_progress');
+    assert.match(await page.evaluate(() => window.downloadMessages.at(-1).filename), /-partial\.json$/);
     assert.ok(partial.warnings.includes(appText('activeSnapshotWarning')));
     assert.ok(partial.threads.length >= 1);
     await page.locator('#outside-focus-target').focus();
     await waitFinished(page);
     await assertFocus(page, 'outside-focus-target', 'completion must not steal focus after returning to Slack');
     assert.equal(await panel.locator('#status').innerText(), appText('panelReady'));
+    assert.equal(await panel.locator('#progress').isVisible(), false);
+    assert.equal(await panel.locator('#form').isVisible(), false);
+    assert.equal(await panel.locator('#new-collection').getAttribute('aria-expanded'), 'false');
+    assert.equal(await panel.locator('#new-collection').isVisible(), true);
     assert.equal(await panel.locator('#detail').isVisible(), false);
     assert.equal(await panel.locator('#summary').innerText(), appText('threadSummary', [2, 2, 4]));
     await page.screenshot({ path: path.join(artifacts, 'panel-complete.png') });
@@ -235,10 +284,19 @@ async function keyboardAndCollection(browser) {
     await assertFocus(page, 'json');
     const final = JSON.parse(await page.evaluate(() => window.downloadMessages.at(-1).text));
     assert.equal(final.status, 'complete'); assert.equal(final.counts.captured_threads, 2); assert.equal(final.counts.captured_replies, 4);
+    assert.doesNotMatch(await page.evaluate(() => window.downloadMessages.at(-1).filename), /-partial\.json$/);
     assert.equal(final.export_mode, 'questions'); assert.match(final.threads[0].question.text, /Structured question/);
     assert.equal(final.threads[0].answers.length, 1);
     assert.equal(await page.evaluate(() => window.runtimeMessages.find(item => item.type === 'SE_RUN_BEGIN').pageId), 'synthetic-page-1');
     assert.equal(await page.evaluate(() => window.runtimeMessages.some(item => /MONITOR|FOCUS_SOURCE/.test(item.type))), false);
+    await panel.locator('#new-collection').focus();
+    await page.keyboard.press('Enter');
+    await assertFocus(page, 'count');
+    assert.equal(await panel.locator('#replace-note').isVisible(), true);
+    assert.equal(await panel.locator('#json').isVisible(), true);
+    assert.equal(await panel.locator('#new-collection').getAttribute('aria-expanded'), 'true');
+    await panel.locator('#new-collection').click();
+    assert.equal(await panel.locator('#form').isVisible(), false);
     await panel.locator('#clear').focus(); await page.keyboard.press('Enter');
     assert.equal(await panel.locator('#clear').getAttribute('aria-busy'), 'true');
     await panel.locator('#clear').evaluate(node => node.click());
@@ -255,21 +313,23 @@ async function keyboardAndCollection(browser) {
 
 async function modesAndPreferences(browser) {
   await preferenceRaceRegression(browser);
-  const review = await createPage(browser, { channelId: 'C0C4AKT9ZDK', channelCount: 2, replyCount: 1 });
+  const review = await createPage(browser, { channelId: 'GDEMOREVIEWS', channelCount: 2, replyCount: 1 });
   try {
     assert.equal(await review.panel.locator('#mode-field').isVisible(), false);
     assert.equal(await review.panel.locator('#mode-note').innerText(), appText('modeReviews'));
     await start(review.panel); await waitFinished(review.page); const result = await download(review.page, review.panel);
-    assert.equal(result.export_mode, 'reviews'); assert.equal(result.selection.mode, 'auto'); assert.equal(result.threads[0].review_feedback.length, 1);
+    assert.equal(result.export_mode, 'reviews'); assert.equal(result.selection.mode, 'reviews'); assert.equal(result.threads[0].review_feedback.length, 1);
     assert.deepEqual(review.errors, []);
   } finally { await review.page.close(); }
   const unknown = await createPage(browser, { channelId: 'CUNKNOWN123', channelCount: 2, runtimeOptions: { preferences: { count: 7, position: 'current', mode: 'threads', delayMs: 700, minimized: false, injected: '<script>bad</script>' } } });
-  let saved;
+  let saved, layout;
   try {
     assert.equal(await unknown.panel.locator('#count').inputValue(), '7');
     assert.equal(await unknown.panel.locator('#count-range').inputValue(), '7');
     assert.equal(await unknown.panel.locator('#position-current').isChecked(), true);
     assert.equal(await unknown.panel.locator('#delay').inputValue(), '700');
+    assert.equal(await unknown.panel.locator('#mode-threads').isChecked(), true);
+    await unknown.panel.locator('#loading-options summary').click();
     await unknown.panel.locator('#mode-threads').focus(); await unknown.page.keyboard.press('ArrowRight');
     assert.equal(await unknown.panel.locator('#mode-questions').isChecked(), true);
     await start(unknown.panel); await waitFinished(unknown.page); const data = await download(unknown.page, unknown.panel);
@@ -278,10 +338,12 @@ async function modesAndPreferences(browser) {
     await unknown.page.waitForFunction(() => window.storageData.slackExportPreferences?.minimized === true);
     saved = await unknown.page.evaluate(() => window.storageData.slackExportPreferences);
     assert.deepEqual(Object.keys(saved).sort(), ['count', 'delayMs', 'minimized', 'mode', 'position']);
-    assert.equal(saved.delayMs, 300); assert.equal(saved.position, 'current'); assert.equal(saved.mode, 'questions');
+    assert.equal(saved.delayMs, 300); assert.equal(saved.position, 'current'); assert.equal(saved.mode, 'threads');
+    layout = await unknown.page.evaluate(() => window.storageData['slackExportLayout:TEXAMPLE:CUNKNOWN123']);
+    assert.equal(layout, 'questions');
     assert.deepEqual(unknown.errors, []);
   } finally { await unknown.page.close(); }
-  const restored = await createPage(browser, { channelId: 'CUNKNOWN123', runtimeOptions: { preferences: saved, autoload: true } });
+  const restored = await createPage(browser, { channelId: 'CUNKNOWN123', runtimeOptions: { preferences: saved, layouts: { 'slackExportLayout:TEXAMPLE:CUNKNOWN123': layout }, autoload: true } });
   try {
     await assertFocus(restored.page, 'outside-focus-target');
     assert.equal(await restored.panel.locator('#reopen').isVisible(), true);
@@ -295,7 +357,7 @@ async function modesAndPreferences(browser) {
   const invalid = await createPage(browser, { runtimeOptions: { preferences: { count: 50000, position: 'bad', mode: 'bad', delayMs: 550, minimized: 'yes' }, autoload: true } });
   try { assert.equal(await invalid.panel.locator('#count').inputValue(), '10'); assert.equal(await invalid.panel.locator('#delay').inputValue(), '500'); assert.equal(await invalid.panel.locator('#position-latest').isChecked(), true); await assertFocus(invalid.page, 'outside-focus-target'); }
   finally { await invalid.page.close(); }
-  report.scenarios.push('Automatic review structure, unknown-channel segmented fallback, validated local settings and minimized-state restoration');
+  report.scenarios.push('Remembered review structure, ordinary channels and explicit per-channel layouts, validated local settings and minimized-state restoration');
 }
 
 async function preferenceRaceRegression(browser) {
@@ -333,7 +395,7 @@ async function reattachAndNavigation(browser) {
     await assertFocus(page, 'outside-focus-target', 'automatic injection must not steal Slack focus');
     await show(page); await panel.locator('#minimize').click();
     await page.locator('#outside-focus-target').focus();
-    await page.evaluate(() => { document.querySelector('#slack-thread-exporter-panel').remove(); window.fixture.setChannel('C0C4AKT9ZDK'); });
+    await page.evaluate(() => { document.querySelector('#slack-thread-exporter-panel').remove(); window.fixture.setChannel('GDEMOREVIEWS'); });
     await page.waitForFunction(() => document.querySelector('#slack-thread-exporter-panel')?.isConnected);
     await send(page, { type: 'SE_CONTEXT_CHANGED' });
     assert.equal(await panel.locator('#reopen').isVisible(), true);
@@ -358,9 +420,9 @@ async function reattachAndNavigation(browser) {
     await waitFinished(collecting.page);
     await assertFocus(collecting.page, 'outside-focus-target');
     const data = await download(collecting.page, collecting.panel);
-    assert.equal(data.status, 'partial'); assert.equal(data.stop_reason, 'channel_changed'); assert.equal(data.source.channel_id, 'C0ATDK81Z9N');
-    assert.ok(data.threads.every(thread => thread.parent.channel_id === 'C0ATDK81Z9N'));
-    assert.equal(await collecting.panel.locator('#mode-field').isVisible(), true);
+    assert.equal(data.status, 'partial'); assert.equal(data.stop_reason, 'channel_changed'); assert.equal(data.source.channel_id, 'CDEMOQUESTIONS');
+    assert.ok(data.threads.every(thread => thread.parent.channel_id === 'CDEMOQUESTIONS'));
+    assert.equal(await collecting.panel.locator('#mode-threads').isChecked(), true);
     assert.deepEqual(collecting.errors, []);
   } finally { await collecting.page.close(); }
   report.scenarios.push('Autoload/context refresh/duplicate injection reattach without focus or unminimizing; changing channel stops with unmixed partial data');
@@ -432,7 +494,7 @@ async function pendingBeginCancellationRegression(browser) {
 }
 
 function savedJob(state = 'finished', id = 'saved-run') {
-  const source = { workspace_id: 'TEXAMPLE', channel_id: 'C0ATDK81Z9N', channel_name: 'saved-synthetic-channel', url: 'https://app.slack.com/client/TEXAMPLE/C0ATDK81Z9N' };
+  const source = { workspace_id: 'TEXAMPLE', channel_id: 'CDEMOQUESTIONS', channel_name: 'saved-synthetic-channel', url: 'https://app.slack.com/client/TEXAMPLE/CDEMOQUESTIONS' };
   const message = (ts, text) => ({ id: ts, ts, author: 'Synthetic author', author_id: 'USYNTHETIC', text, permalink: `${source.url}?thread_ts=${ts}`, attachments: [], edited: false });
   return { id, tabId: 7, state, source, options: { count: 2, position: 'current', mode: 'auto', delayMs: 500 }, progress: { phase: 'replies', detail: '<img src=x onerror="bad()"> Original $1 detail', collected: 1, requested: 2, replies: 1 }, updatedAt: '2026-12-07T12:00:00.000Z', error: state === 'interrupted' ? 'Synthetic source tab was closed.' : null,
     dataset: { schema_version: '1.0', exported_at: '2026-12-07T12:00:00.000Z', source, selection: { requested_count: 2, position: 'current', mode: 'auto' }, status: state === 'finished' ? 'complete' : 'partial', stop_reason: state === 'finished' ? 'requested_count_collected' : 'in_progress', warnings: [], threads: [{ parent: message('1796000000.100000', 'Saved summary <script>not executable</script>'), replies: [message('1796000001.200001', 'Saved structured question $1')], expected_replies: 1, completeness: 'complete', warnings: [] }] } };
@@ -481,22 +543,36 @@ async function failureRetention(browser) {
     assert.equal(await activation.panel.locator('#warning').isVisible(), false, 'a later successful explicit activation clears the old warning');
     assert.deepEqual(activation.errors, []);
   } finally { await activation.page.close(); }
-  const { page, panel, errors } = await createPage(browser, { channelCount: 2, runtimeOptions: { failCheckpoints: true, failEnd: true, failPreferencesSet: true } });
+  // Submit in the same event loop turn as the edit, before the preference write.
+  const pending = await createPage(browser, { channelCount: 2, runtimeOptions: { failPreferencesSet: true } });
   try {
-    // Submit before the debounced preference write. Starting a run clears earlier warnings.
-    await panel.locator('#start:enabled').waitFor();
-    await panel.locator('#count').evaluate(input => {
+    await pending.panel.locator('#start:enabled').waitFor();
+    await pending.panel.locator('#count').evaluate(input => {
       input.value = '1';
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.form.requestSubmit();
     });
+    await waitFinished(pending.page);
+    await pending.panel.locator('#warning').filter({ hasText: 'Synthetic preferences write failure' }).waitFor();
+    assert.equal((await download(pending.page, pending.panel)).threads.length, 1);
+    assert.deepEqual(pending.errors, []);
+  } finally { await pending.page.close(); }
+  const { page, panel, errors } = await createPage(browser, { channelCount: 2, runtimeOptions: { failCheckpoints: true, failEnd: true, failPreferencesSet: true } });
+  try {
+    // Reproduce a preference failure that arrives BEFORE collection starts.
+    await panel.locator('#count').fill('1');
+    await setFastDelay(panel);
+    await page.waitForFunction(() => document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#warning').textContent.includes('Synthetic preferences write failure'));
+    await panel.locator('#start').click();
     await waitFinished(page);
-    await panel.locator('#warning').filter({ hasText: 'Synthetic preferences write failure' }).waitFor();
     assert.ok((await panel.locator('#warning').innerText()).includes(appText('exportSaveFailed', ['Synthetic final-save failure.'])));
     assert.match(await panel.locator('#warning').innerText(), /Synthetic preferences write failure/);
     const preserved = await download(page, panel); assert.equal(preserved.threads.length, 1);
     await page.evaluate(() => { window.mockOptions.beginError = 'Synthetic BEGIN refused.'; });
+    await openCollectionForm(panel);
     await panel.locator('#start').click(); await waitStatus(page, appText('beginFailedPrevious'));
+    assert.match(await panel.locator('#warning').innerText(), /Synthetic final-save failure/);
+    assert.match(await panel.locator('#warning').innerText(), /Synthetic preferences write failure/);
     assert.deepEqual(await download(page, panel), preserved, 'a failed BEGIN must retain the in-memory result');
     await page.evaluate(() => { window.mockOptions.downloadError = 'Synthetic chooser failure.'; });
     await panel.locator('#json').click();
@@ -535,8 +611,28 @@ async function layout(browser) {
     await setFastDelay(panel);
     for (const theme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme: theme, reducedMotion: theme === 'dark' ? 'reduce' : 'no-preference' });
-      const colors = await panel.locator('.panel').evaluate(node => { const root = node.getRootNode(); return { background: getComputedStyle(node).backgroundColor, text: getComputedStyle(root.querySelector('h1')).color, muted: getComputedStyle(root.querySelector('#source')).color, transition: getComputedStyle(root.querySelector('#position-segments'), '::before').transitionDuration }; });
-      assert.ok(contrast(colors.background, colors.text) >= 4.5); assert.ok(contrast(colors.background, colors.muted) >= 4.5);
+      const colors = await panel.locator('.panel').evaluate(node => {
+        const root = node.getRootNode();
+        const style = selector => getComputedStyle(root.querySelector(selector));
+        const selected = style('label[for="position-latest"]');
+        const header = style('header').backgroundColor;
+        const background = getComputedStyle(node).backgroundColor;
+        return {
+          background,
+          pairs: [
+            ['heading', header, style('h1').color],
+            ['channel', header, style('#source').color],
+            ['label', background, style('#count-label').color],
+            ['disclosure', background, style('summary').color],
+            ['selected', selected.backgroundColor, selected.color],
+            ['collect', style('#start').backgroundColor, style('#start').color],
+          ],
+          transition: getComputedStyle(root.querySelector('label[for="position-latest"]'), '::after').transitionDuration,
+        };
+      });
+      for (const [element, surface, foreground] of colors.pairs) {
+        assert.ok(contrast(surface, foreground) >= 4.5, `${theme}: insufficient contrast for ${element}`);
+      }
       assert.ok(theme === 'dark' ? luminance(colors.background) < .1 : luminance(colors.background) > .9);
       if (theme === 'dark') assert.ok(colors.transition.split(',').every(value => parseFloat(value) === 0));
       for (const height of [640, 400]) {
@@ -550,8 +646,18 @@ async function layout(browser) {
         await page.screenshot({ path: path.join(artifacts, `panel-${theme}-320x${height}.png`) });
       }
     }
+    const icon = panel.locator('#brand-icon');
+    await icon.evaluate(image => image.decode());
+    assert.ok(await icon.evaluate(image => image.naturalWidth > 0));
+    for (const [surface, expected] of [['#ffffff', 'light'], ['#1a1d21', 'dark'], ['transparent', 'light dark']]) {
+      await page.evaluate(color => {
+        document.querySelector('.p-message_pane').style.backgroundColor = color;
+        globalThis.SlackExportPanel.refresh();
+      }, surface);
+      assert.equal(await panel.evaluate(host => host.style.colorScheme), expected);
+    }
     assert.deepEqual(errors, []);
-    report.scenarios.push('Light/dark contrast, 44px native controls, reduced-motion sliding indicators, keyboard reachability and 320×400/640 layouts');
+    report.scenarios.push('Channel appearance, light/dark contrast, icon loading, 44px targets, keyboard reachability and 320×400/640 layouts');
   } finally { await page.close(); }
 }
 
