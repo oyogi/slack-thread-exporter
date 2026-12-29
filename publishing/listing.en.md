@@ -42,6 +42,6 @@ This is an independent extension, not affiliated with or endorsed by Slack or Sa
 2. Track collection and save a partial or finished export inside Slack. Invented demonstration conversation.
 
 
-## Version notes — 1.6.2
+## Version notes — 1.6.3
 
-Collection defaults to ordinary threads in every supported channel. Choose a question or review layout for a particular channel under Collection options. The panel follows the light or dark appearance of the conversation. Look for the speech bubble with a download arrow in the Firefox toolbar. Opening New collection keeps your current result available. Partial filenames end in `-partial.json`. Use the − and + buttons to adjust the count. After downloading the JSON, choose Show in folder to locate it.
+Channel join notices no longer displace conversations in the export. Typing the message count in the panel leaves the Slack draft untouched.

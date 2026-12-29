@@ -1,5 +1,18 @@
 # Validation
 
+## 1.6.3 release candidate
+
+The unsigned desktop Firefox ZIP contains 53,738 bytes. Its SHA-256 is `7053f155861b5f1ce855252fef46a9299fd496d4290f79805873c7877a92fc76` with Python 3.12.14 and zlib 1.3.2. The first AMO upload used version 1.6.2 before the two Slack fixes below. Use 1.6.3 for the next submission.
+
+| Check | Observed result |
+| --- | --- |
+| Runtime comparison | Compared all 14 entries against the corrected 1.6.2 ZIP used in the signed-in test. The only difference is the version value in `manifest.json`. The extension ID, permissions and all scripts are unchanged. |
+| Automated checks | 99 tests passed with zero failures. One optional test requiring a private HTML fixture was skipped. All 14 Firefox UI scenarios and the Chromium navigation test passed. |
+| Native desktop Firefox | The 1.6.3 ZIP ran in Firefox 153.9.0 ESR in pt-BR and en-US on isolated Xvfb displays with `--headed --addon`. Local fixtures exercised the toolbar, settings, tab visibility, channel changes, recovery, Stop and Clear. Each language wrote and parsed four JSON files using a test file picker. |
+| Package and compatibility | The runtime, source and AMO kit rebuild identically offline. The source includes both language guides with light and dark panel captures. Local lint reported zero errors, zero notices and the single Android warning described below. |
+
+The signed-in Slack test below used the revised 1.6.2 package. The maintainer separately confirmed password-only access to the demonstration account. Validate 1.6.3 in AMO before submitting it for review.
+
 ## 1.6.2 release candidate
 
 The recovered source was based on GitHub revision `a8f0c79`. The release branch also includes the CI, documentation and test updates from `c741991`. After two fixes from testing in Slack, the unsigned Firefox ZIP is 53,738 bytes and has SHA-256 `fe93d4c4ca1c45aeb5742957eac16aff0e241af1ca6fee2a8a3854828a74f798` with Python 3.12.14 and zlib 1.3.2. All conversations used invented content.

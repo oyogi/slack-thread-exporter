@@ -122,26 +122,27 @@ DECORATE = """locale => {
 }"""
 
 
-def capture_readme(page, panel, language):
+def capture_readme(page, panel, language, theme):
     """Show the settings and progress of the same four-thread export."""
     docs = ROOT / "docs"
     docs.mkdir(exist_ok=True)
+    suffix = language + ("-dark" if theme == "dark" else "")
     panel.locator("#count").fill("4")
     panel.locator("#loading-options summary").click()
     page.locator(".demo-top").click()
     view = panel.locator(".panel")
-    view.screenshot(path=docs / f"settings-{language}.png", animations="disabled")
+    view.screenshot(path=docs / f"settings-{suffix}.png", animations="disabled")
     panel.locator("#start").click()
     panel.locator("#downloads").wait_for(state="visible", timeout=20000)
     panel.locator("#summary").filter(has_text="4 replies" if language == "en" else "4 respostas").wait_for(timeout=15000)
     page.mouse.move(20, 20)
-    view.screenshot(path=docs / f"progress-{language}.png", animations="disabled")
-    print(f"Captured {language} README panels with synthetic messages")
+    view.screenshot(path=docs / f"progress-{suffix}.png", animations="disabled")
+    print(f"Captured {language} {theme} README panels with synthetic messages")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--readme", action="store_true", help="Generate the four README panels in docs/")
+    parser.add_argument("--readme", action="store_true", help="Generate light and dark README panels in docs/")
     args = parser.parse_args()
     ASSETS.mkdir(parents=True, exist_ok=True)
     fixture = (ROOT / "tests/slack-fixture.cjs").read_text().replace(
@@ -154,7 +155,10 @@ def main():
         else:
             browser = playwright.firefox.launch()
         try:
-            for language, locale, theme in (("en", "en-US", "light"), ("pt_BR", "pt-BR", "dark")):
+            variants = [("en", "en-US", "light"), ("pt_BR", "pt-BR", "dark")]
+            if args.readme:
+                variants.extend([("en", "en-US", "dark"), ("pt_BR", "pt-BR", "light")])
+            for language, locale, theme in variants:
                 page = browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme=theme,
                                         device_scale_factor=2 if args.readme else 1)
                 page.route("**/*", lambda route: route.fulfill(content_type="text/html",
@@ -174,7 +178,7 @@ def main():
                 page.wait_for_function("!document.querySelector('#slack-thread-exporter-panel').shadowRoot.querySelector('#start').disabled")
                 assert panel.evaluate("host => host.style.colorScheme") == theme
                 if args.readme:
-                    capture_readme(page, panel, language)
+                    capture_readme(page, panel, language, theme)
                     page.close()
                     continue
                 count = panel.locator("#count")

@@ -1,4 +1,4 @@
-# Notes for AMO reviewers — 1.6.2
+# Notes for AMO reviewers — 1.6.3
 
 ## Purpose and access
 
@@ -40,7 +40,7 @@ Changing the source channel during collection stops the run and keeps the saved 
 
 ## Source and reproduction
 
-The project repository is https://github.com/oyogi/slack-thread-exporter. Use the matching 1.6.2 source archive to reproduce this package. The submitted extension is plain, readable JavaScript with no build transform, minification, obfuscation, bundler, or runtime dependency. npm dependencies are development/test tools only, pinned by package-lock.json. `python3 scripts/package.py` creates the ZIP by copying reviewed files; Python 3.9+ is required.
+The project repository is https://github.com/oyogi/slack-thread-exporter. Use the matching 1.6.3 source archive to reproduce this package. The submitted extension is plain, readable JavaScript with no build transform, minification, obfuscation, bundler, or runtime dependency. npm dependencies are development/test tools only, pinned by package-lock.json. `python3 scripts/package.py` creates the ZIP by copying reviewed files; Python 3.9+ is required.
 
 After extracting the source ZIP, the runtime package can be rebuilt offline with `python3 scripts/package.py`. For the development tests (optional):
 

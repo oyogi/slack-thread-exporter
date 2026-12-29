@@ -33,7 +33,7 @@ To verify the upload artifact in a visible Firefox window, run this from a graph
 
 ```bash
 npm run build
-FIREFOX_PATH=/path/to/portuguese/firefox npm run test:entry -- --headed --locale pt-BR --addon dist/slack-thread-exporter-firefox-v1.6.2.zip --screenshots test-artifacts/pt-BR
+FIREFOX_PATH=/path/to/portuguese/firefox npm run test:entry -- --headed --locale pt-BR --addon dist/slack-thread-exporter-firefox-v1.6.3.zip --screenshots test-artifacts/pt-BR
 ```
 
 Playwright's patched Firefox changes background-tab visibility, so the entry test rejects it. Component tests may still use it. See [VALIDATION.md](VALIDATION.md) for results, including the separate OS file chooser check. The synthetic tests cannot verify an authenticated Slack workspace.

@@ -42,6 +42,6 @@ Extensão independente, sem afiliação ou endosso do Slack ou da Salesforce.
 2. Acompanhe a coleta e baixe a exportação parcial ou completa dentro do Slack. Conversa de demonstração fictícia.
 
 
-## Notas da versão — 1.6.2
+## Notas da versão — 1.6.3
 
-A coleta usa threads em qualquer canal compatível. O formato de perguntas ou pareceres pode ser definido por canal em Opções da coleta. O painel acompanha a aparência clara ou escura da conversa. O ícone de balão com seta identifica a extensão na barra do Firefox. A cópia do painel continua disponível ao abrir Nova coleta. O nome dos arquivos parciais termina em `-partial.json`. Use os botões − e + para ajustar a quantidade. Depois de baixar o JSON, escolha Mostrar na pasta para localizar o arquivo.
+Avisos de entrada no canal deixam de ocupar o lugar de conversas na coleta. Ao digitar a quantidade de mensagens no painel, os números ficam no campo escolhido e o rascunho do Slack permanece intacto.
